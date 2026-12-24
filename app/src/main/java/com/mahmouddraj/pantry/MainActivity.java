@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
         return out.toByteArray();
     }
 
-    private static String download(String address) throws IOException {
+    private static String download(String address, String accept) throws IOException {
         URL url = new URL(address);
         if (!url.getProtocol().equals("https") && !url.getProtocol().equals("http")) {
             throw new IOException("Not a web link");
@@ -153,7 +153,7 @@ public class MainActivity extends Activity {
         c.setReadTimeout(15000);
         c.setRequestProperty("User-Agent",
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36");
-        c.setRequestProperty("Accept", "text/html");
+        c.setRequestProperty("Accept", accept);
         try {
             if (c.getResponseCode() != 200) {
                 throw new IOException("The site answered " + c.getResponseCode());
@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
 
     private void checkForUpdate() {
         try {
-            JSONObject release = new JSONObject(download(LATEST));
+            JSONObject release = new JSONObject(download(LATEST, "application/vnd.github+json"));
             long latest = Long.parseLong(release.getString("tag_name").substring(1));
             if (latest <= installedVersion()) {
                 call("app.updateStatus", "You have the latest version.", null);
@@ -306,7 +306,7 @@ public class MainActivity extends Activity {
         public void fetch(String url) {
             new Thread(() -> {
                 try {
-                    call("app.fetched", url, download(url), null);
+                    call("app.fetched", url, download(url, "text/html"), null);
                 } catch (Exception e) {
                     call("app.fetched", url, null, String.valueOf(e.getMessage()));
                 }
