@@ -46,7 +46,7 @@
     const heading = words => new RegExp('^(?:' + words + ')(?:\\s*[:(].{0,30}|\\s+for\\b.{0,30})?$', 'i');
     const isIngredients = heading('ingredients?');
     const isMethod = heading('method|instructions|directions|preparation|steps');
-    const isEnd = /^(notes?|nutrition|tips|comments?|reviews?|leave a |related|you (may|might)|share\b|did you make)/i;
+    const isEnd = /^(a few things|notes?|nutrition|tips|comments?|reviews?|leave a |related|you (may|might)|share\b|did you make)/i;
     // Use the last complete pair: it's usually the recipe card, free of notes.
     let start = -1;
     lines.forEach((l, i) => {
@@ -75,7 +75,17 @@
     return parseText(decode(body), h1 ? clean(h1[1]) : '', url);
   }
 
+  // Some sites list ingredients as objects or nested groups, not plain text.
+  function items(value) {
+    if (Array.isArray(value)) return value.flatMap(items);
+    if (value && typeof value === 'object') return items(value.itemListElement || value.text || value.name || value.value);
+    return [clean(value)].filter(Boolean);
+  }
+
+  const complete = r => Boolean(r && r.ingredients.length && r.steps.length);
+
   function parseRecipe(html, url) {
+    let partial = null;
     const scripts = html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi);
     for (const [, body] of scripts) {
       let data;
@@ -87,16 +97,26 @@
       }
       const r = findRecipe(data);
       if (!r) continue;
-      return {
+      const found = {
         title: clean(r.name),
         servings: clean(String(list(r.recipeYield)[0] ?? '')),
         minutes: minutes(r.totalTime) || minutes(r.prepTime) + minutes(r.cookTime),
-        ingredients: list(r.recipeIngredient || r.ingredients).map(clean).filter(Boolean),
+        ingredients: items(r.recipeIngredient || r.ingredients),
         steps: steps(r.recipeInstructions),
         url: url || ''
       };
+      if (complete(found)) return found;
+      partial = partial || found;
     }
-    return parsePage(html, url);
+    // Fill whatever the recipe data left out from the page itself.
+    const page = parsePage(html, url);
+    if (!partial || !page) return partial || page;
+    return {
+      ...partial,
+      title: partial.title || page.title,
+      ingredients: partial.ingredients.length ? partial.ingredients : page.ingredients,
+      steps: partial.steps.length ? partial.steps : page.steps
+    };
   }
 
   function firstUrl(text) {
@@ -104,7 +124,7 @@
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl };
+  const api = { parseRecipe, parseText, firstUrl, complete };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

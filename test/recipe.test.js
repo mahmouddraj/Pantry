@@ -47,3 +47,15 @@ test('prefers the recipe card and drops notes from ingredients', () => {
   const s = parseText('Ingredients\nlamb\nNotes from Rouba\nbuy bones\nMethod\nCook.');
   assert.deepStrictEqual(s.ingredients, ['lamb']);
 });
+
+test('fills lists the recipe data leaves out from the page', () => {
+  const html = page({ '@type': 'Recipe', name: 'Mansaf', recipeYield: '6-8', totalTime: 'PT3H30M' }) +
+    '<h2>Ingredients</h2><ul><li>lamb</li></ul><h2>Method</h2><p>Boil.</p><h2>A Few Things</h2><p>x</p>';
+  const r = parseRecipe(html);
+  assert.deepStrictEqual([r.title, r.minutes, r.ingredients, r.steps], ['Mansaf', 210, ['lamb'], ['Boil.']]);
+});
+
+test('reads ingredients given as objects or groups', () => {
+  const r = parseRecipe(page({ '@type': 'Recipe', name: 'x', recipeIngredient: [[{ name: 'lamb' }], { text: 'rice' }] }));
+  assert.deepStrictEqual(r.ingredients, ['lamb', 'rice']);
+});

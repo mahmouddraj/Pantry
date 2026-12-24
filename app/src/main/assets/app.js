@@ -7,6 +7,7 @@ const app = (() => {
   let view = 'list';
   let waiting = '';
   let reason = '';
+  let partial = null;
 
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
@@ -152,15 +153,20 @@ const app = (() => {
     fetched(url, html, error) {
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);
-      if (recipe) return edit(recipe); // review before saving
+      if (Recipe.complete(recipe)) return edit(recipe); // review before saving
+      partial = recipe || null;
       // Try again in a hidden browser before giving up.
       reason = error || 'No recipe in the page';
       Native.render(url);
     },
     rendered(url, html) {
       if (view !== 'loading' || url !== waiting) return;
-      const recipe = html && Recipe.parseRecipe(html, url);
-      if (recipe) return edit(recipe);
+      const recipe = (html && Recipe.parseRecipe(html, url)) || partial;
+      if (recipe) {
+        edit(recipe);
+        if (!Recipe.complete(recipe)) alert('Part of this recipe is missing. Add it from the page before saving.');
+        return;
+      }
       paste(url);
       alert("Couldn't read a recipe from that page (" + reason + '). You can copy it from your browser and paste it here.');
     },
