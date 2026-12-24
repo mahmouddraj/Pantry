@@ -9,13 +9,34 @@ const app = (() => {
   let reason = '';
   let partial = null;
 
+  const filters = { course: '', cuisine: '', type: '' };
+  let query = '';
+
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
     const node = Object.assign(document.createElement(tag), props);
     node.append(...children.filter(Boolean));
     return node;
   }
-  const button = (label, onclick, className) => el('button', { textContent: label, onclick, className: className || '' });
+  const button = (label, onclick, className) => el('button', { textContent: label, onclick, className: className || 'filled' });
+
+  const ICONS = {
+    back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
+    add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+    more: 'M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z',
+    edit: 'M3 17.2V21h3.8L17.8 10 14 6.2 3 17.2zM20.7 7a1 1 0 000-1.4l-2.3-2.3a1 1 0 00-1.4 0l-1.8 1.8L19 8.9z',
+    share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
+  };
+  function iconButton(name, label, onclick, className) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', ICONS[name]);
+    svg.append(path);
+    return el('button', { onclick, className: className || 'icon', ariaLabel: label }, svg);
+  }
+  const appBar = (title, back) => el('header', {}, back && iconButton('back', 'Back', back), el('h1', { textContent: title }));
 
   function show(name, ...nodes) {
     view = name;
@@ -33,42 +54,84 @@ const app = (() => {
     return true;
   }
 
+  const closeSheet = () => document.querySelector('.scrim')?.remove();
+
+  function addSheet() {
+    const link = el('input', { type: 'url', placeholder: ' ' });
+    const act = run => () => { closeSheet(); run(); };
+    const sheet = el('div', { className: 'sheet' },
+      el('h2', { textContent: 'Add a recipe' }),
+      field('Recipe link', link),
+      button('Import from link', () => { if (Recipe.firstUrl(link.value)) { closeSheet(); importLink(link.value); } else alert("That doesn't look like a link."); }),
+      button('Paste recipe text', act(() => paste()), 'tonal'),
+      button('Type it in', act(() => edit()), 'text'));
+    main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
+  }
+
+  function settings() {
+    show('settings', appBar('Settings', home),
+      el('div', { className: 'panel' }, el('h3', { textContent: 'Your recipes' }),
+        button('Back up recipes', () => Native.exportBackup(JSON.stringify(recipes)), 'tonal'),
+        button('Restore from backup', () => Native.importBackup(), 'tonal')),
+      el('div', { className: 'panel' }, el('h3', { textContent: 'App' }),
+        el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() }),
+        button('Check for update', () => {
+          document.getElementById('update').textContent = 'Checking…';
+          Native.checkUpdate();
+        }, 'tonal')));
+  }
+
   function home() {
-    const link = el('input', { type: 'url', placeholder: 'Paste a recipe link' });
-    const search = el('input', { type: 'search', placeholder: 'Search recipes or ingredients' });
-    const results = el('div');
+    const search = el('input', { type: 'search', className: 'search', placeholder: 'Search recipes or ingredients', value: query });
+    const bars = el('div');
+    const results = el('div', { className: 'cards' });
+    const tagged = recipes.map(r => [r, Recipe.classify(r)]);
     function draw() {
-      const q = search.value.toLowerCase();
-      const found = recipes
-        .filter(r => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
-        .sort((a, b) => a.title.localeCompare(b.title));
-      results.replaceChildren(...found.map(r => el('button', { className: 'card', onclick: () => detail(r) },
+      query = search.value;
+      const q = query.toLowerCase();
+      bars.replaceChildren(...[['course', 'Course'], ['type', 'Type'], ['cuisine', 'Cuisine']].map(([key, label]) => {
+        const values = [...new Set(tagged.map(([, t]) => t[key]).filter(Boolean))].sort();
+        if (!values.includes(filters[key])) filters[key] = '';
+        return values.length && el('div', { className: 'filters' },
+          el('span', { textContent: label }),
+          el('div', { className: 'chips' }, ...values.map(v => el('button', {
+            textContent: v, className: filters[key] === v ? 'chip selected' : 'chip',
+            ariaPressed: String(filters[key] === v),
+            onclick: () => { filters[key] = filters[key] === v ? '' : v; draw(); }
+          }))));
+      }).filter(Boolean));
+      const found = tagged
+        .filter(([r, t]) => Object.keys(filters).every(k => !filters[k] || t[k] === filters[k]))
+        .filter(([r]) => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
+        .sort(([a], [b]) => a.title.localeCompare(b.title));
+      results.replaceChildren(...found.map(([r, t]) => el('button', { className: 'card', onclick: () => detail(r) },
         r.image && picture(r.image, 'thumb'),
-        el('div', { textContent: r.title }),
-        el('div', { className: 'meta', textContent: meta(r) }))));
-      if (!found.length) results.append(el('p', { className: 'meta', textContent: recipes.length ? 'No matches.' : 'No recipes yet.' }));
+        el('div', { className: 'title', textContent: r.title }),
+        el('div', { className: 'meta', textContent: [t.course, t.cuisine, meta(r)].filter(Boolean).join(' · ') }))));
+      if (!found.length) results.append(el('p', { className: 'meta empty', textContent: recipes.length ? 'No recipes match.' : 'No recipes yet. Tap Add recipe to start.' }));
     }
     search.oninput = draw;
-    show('list',
+    const header = appBar('Pantry');
+    header.append(iconButton('more', 'Settings', settings));
+    show('list', header,
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
-      link,
-      button('Import from link', () => importLink(link.value)),
-      button('Paste recipe text', () => paste(), 'plain'),
-      button('Add manually', () => edit(), 'plain'),
-      search, results,
-      button('Back up recipes', () => Native.exportBackup(JSON.stringify(recipes)), 'plain'),
-      button('Restore from backup', () => Native.importBackup(), 'plain'),
-      el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() }),
-      button('Check for update', () => {
-        document.getElementById('update').textContent = 'Checking…';
-        Native.checkUpdate();
-      }, 'plain'));
+      search, bars, results,
+      el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'));
     draw();
   }
 
   const meta = r => [r.minutes && r.minutes + ' min', r.servings && 'Serves ' + r.servings].filter(Boolean).join(' · ');
 
-  const section = (title, ...nodes) => el('section', {}, el('h3', { textContent: title }), ...nodes);
+  function field(label, input, list) {
+    const wrap = el('label', { className: 'field' }, input, el('span', { textContent: label }));
+    if (list) {
+      input.setAttribute('list', 'list-' + label);
+      wrap.append(el('datalist', { id: 'list-' + label }, ...list.map(v => el('option', { value: v }))));
+    }
+    return wrap;
+  }
+
+  const section = (title, ...nodes) => el('section', { className: 'panel' }, el('h3', { textContent: title }), ...nodes);
   const picture = (src, className) => el('img', { src, className, alt: '', onerror() { this.remove(); } });
   const duration = m => (m >= 60 ? Math.floor(m / 60) + ' hr ' : '') + (m % 60 ? (m % 60) + ' mins' : '');
 
@@ -88,18 +151,19 @@ const app = (() => {
     const step = by => { serves = Math.max(1, serves + by); draw(); };
     const row = (label, ...value) => [el('dt', { textContent: label }), el('dd', {}, ...value)];
     const web = /^https?:/i.test(r.url);
+    const tags = Recipe.classify(r);
     show('detail',
       el('div', { className: r.image ? 'hero photo' : 'hero' },
         r.image && picture(r.image),
         el('div', { className: 'bar' },
-          button('←', home, 'pill'),
+          iconButton('back', 'Back', home, 'icon tonal'),
           el('span', { className: 'space' }),
-          button('Share', () => Native.share(shareText(r)), 'pill'),
-          button('Edit', () => edit(r), 'pill')),
-        el('div', { className: 'caption' },
-          el('h2', { textContent: r.title }),
-          r.category && el('div', { textContent: r.category }))),
-      el('dl', {},
+          iconButton('share', 'Share', () => Native.share(shareText(r)), 'icon tonal'),
+          iconButton('edit', 'Edit', () => edit(r), 'icon tonal')),
+        el('div', { className: 'caption' }, el('h2', { textContent: r.title }))),
+      el('div', { className: 'chips' }, ...[tags.course, tags.type, tags.cuisine].filter(Boolean)
+        .map(v => el('span', { className: 'chip', textContent: v }))),
+      el('dl', { className: 'panel' },
         ...(web ? row('Source', el('a', { href: r.url, textContent: r.url })) : []),
         ...(r.servings ? row('Serving size', size,
           base && button('−', () => step(-1), 'step'), base && button('+', () => step(1), 'step')) : []),
@@ -113,7 +177,7 @@ const app = (() => {
         el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => row(label, amount)))),
       button('Delete recipe', () => {
         if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) home();
-      }, 'plain'));
+      }, 'text'));
     draw();
   }
 
@@ -122,66 +186,79 @@ const app = (() => {
   function edit(r) {
     const old = r || { title: '', servings: '', minutes: 0, ingredients: [], steps: [], url: '' };
     const saved = recipes.find(x => x.id === old.id);
-    const field = (label, value, tag = 'input', rows) => {
-      const input = el(tag, { value: value || '' });
+    const tags = Recipe.classify(old);
+    const inputs = {};
+    const add = (key, label, value, list, rows) => {
+      const input = el(rows ? 'textarea' : 'input', { value: value || '', placeholder: ' ' });
       if (rows) input.rows = rows;
-      return { input, nodes: [el('label', { textContent: label }), input] };
+      inputs[key] = input;
+      return field(label, input, list);
     };
-    const title = field('Name', old.title);
-    const category = field('Category', old.category);
-    const image = field('Photo link (https)', old.image);
-    const servings = field('Serves', old.servings);
-    const prep = field('Prep minutes', old.prep);
-    const cook = field('Cook minutes', old.cook);
-    const ingredients = field('Ingredients (one per line)', old.ingredients.join('\n'), 'textarea', 8);
-    const method = field('Method (one step per line)', old.steps.join('\n'), 'textarea', 8);
-    const lines = f => f.input.value.split('\n').map(s => s.trim()).filter(Boolean);
-    const number = f => parseInt(f.input.value, 10) || 0;
-    show('edit',
-      ...[title, category, image, servings, prep, cook, ingredients, method].flatMap(f => f.nodes),
+    const known = key => [...new Set(recipes.map(x => Recipe.classify(x)[key]).filter(Boolean))];
+    const options = (key, defaults) => [...new Set([...defaults, ...known(key)])].sort();
+    const form = [
+      add('title', 'Name', old.title),
+      add('course', 'Course', tags.course, options('course', ['Breakfast', 'Main', 'Side', 'Salad', 'Soup', 'Dessert', 'Snack', 'Appetiser', 'Baking', 'Drink'])),
+      add('type', 'Type', tags.type, options('type', ['Beef', 'Chicken', 'Lamb', 'Pork', 'Seafood', 'Turkey', 'Vegetarian'])),
+      add('cuisine', 'Cuisine', tags.cuisine, options('cuisine', ['Lebanese', 'Italian', 'Indian', 'Chinese', 'Thai', 'Mexican', 'Greek', 'Australian'])),
+      add('image', 'Photo link (https)', old.image),
+      add('servings', 'Serves', old.servings),
+      add('prep', 'Prep minutes', old.prep),
+      add('cook', 'Cook minutes', old.cook),
+      add('ingredients', 'Ingredients (one per line)', old.ingredients.join('\n'), null, 8),
+      add('steps', 'Method (one step per line)', old.steps.join('\n'), null, 8)
+    ];
+    const text = key => inputs[key].value.trim();
+    const lines = key => inputs[key].value.split('\n').map(s => s.trim()).filter(Boolean);
+    const number = key => parseInt(inputs[key].value, 10) || 0;
+    const cancel = () => (saved ? detail(saved) : home());
+    show('edit', appBar(saved ? 'Edit recipe' : 'New recipe', cancel), ...form,
       button('Save', () => {
-        if (!title.input.value.trim()) return alert('Give the recipe a name.');
+        if (!text('title')) return alert('Give the recipe a name.');
         const next = {
           ...old,
           id: old.id || crypto.randomUUID?.() || String(Date.now() + Math.random()),
-          title: title.input.value.trim(),
-          category: category.input.value.trim(),
-          image: image.input.value.trim(),
-          servings: servings.input.value.trim(),
-          prep: number(prep),
-          cook: number(cook),
-          minutes: number(prep) + number(cook) === (old.prep || 0) + (old.cook || 0)
-            ? old.minutes : number(prep) + number(cook),
-          ingredients: lines(ingredients),
-          steps: lines(method)
+          title: text('title'),
+          image: text('image'),
+          servings: text('servings'),
+          prep: number('prep'),
+          cook: number('cook'),
+          minutes: number('prep') + number('cook') === (old.prep || 0) + (old.cook || 0)
+            ? old.minutes : number('prep') + number('cook'),
+          ingredients: lines('ingredients'),
+          steps: lines('steps')
         };
+        // Store a tag only when it was changed, so automatic ones can still improve.
+        for (const key of ['course', 'type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
         if (persist([...recipes.filter(x => x.id !== next.id), next])) detail(next);
       }),
-      button('Cancel', () => (saved ? detail(saved) : home()), 'plain'));
+      button('Cancel', cancel, 'text'));
   }
 
   // Importing a link again updates that recipe instead of adding a copy.
   function review(recipe) {
     const same = recipes.find(x => x.url && x.url === recipe.url);
-    edit(same ? { ...recipe, id: same.id } : recipe);
+    const kept = {};
+    for (const key of ['course', 'type', 'cuisine']) if (same?.[key] !== undefined) kept[key] = same[key];
+    edit(same ? { ...recipe, ...kept, id: same.id } : recipe);
   }
 
   function paste(url) {
     const box = el('textarea', { rows: 14, placeholder: 'Paste the recipe here, including the "Ingredients" and "Method" headings' });
-    show('paste', box,
+    show('paste', appBar('Paste recipe', home), box,
       button('Read recipe', () => {
         const recipe = Recipe.parseText(box.value, '', url);
         if (recipe) return edit(recipe);
         alert('I need an "Ingredients" line and a "Method" (or "Instructions") line.');
       }),
-      button('Cancel', home, 'plain'));
+      button('Cancel', home, 'text'));
   }
 
   function importLink(text) {
     const url = Recipe.firstUrl(text);
     if (!url) return alert("That doesn't look like a link.");
     waiting = url;
-    show('loading', el('p', { textContent: 'Fetching the recipe…' }), button('Cancel', home, 'plain'));
+    show('loading', appBar('Importing', home), el('div', { className: 'progress' }), el('p', { textContent: 'Fetching the recipe…' }));
     Native.fetch(url);
   }
 
@@ -233,6 +310,7 @@ const app = (() => {
       if (persist([...recipes.filter(r => !ids.has(r.id)), ...incoming])) home();
     },
     back() {
+      if (document.querySelector('.scrim')) { closeSheet(); return true; }
       if (view === 'list') return false;
       home();
       return true;

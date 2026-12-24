@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, parseText, firstUrl, scale } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl, scale, classify } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -13,7 +13,7 @@ test('reads a recipe nested in @graph with sections', () => {
   assert.deepStrictEqual(r, {
     title: "Mum's Dal", servings: '4', minutes: 65, ingredients: ['1 cup lentils', '½ tsp salt'],
     steps: ['Rinse.', 'Simmer.'], url: 'https://example.com/dal',
-    image: '', category: '', prep: 0, cook: 0, nutrition: []
+    image: '', category: '', courseText: '', cuisineText: '', prep: 0, cook: 0, nutrition: []
   });
 });
 
@@ -80,4 +80,13 @@ test('scales ingredient amounts', () => {
 test('shows awkward scaled amounts as kitchen fractions', () => {
   assert.strictEqual(scale('3 cups milk', 9 / 8)[0], '3 3/8 cups');
   assert.strictEqual(scale('250 g flour', 9 / 8)[0], '281 g');
+});
+
+test('works out course, cuisine and type', () => {
+  assert.deepStrictEqual(classify({ title: 'Lebanese Lamb Mansaf', ingredients: ['lamb shoulder', 'chicken stock'], courseText: 'Main Course' }),
+    { course: 'Main', cuisine: 'Lebanese', type: 'Lamb' });
+  assert.deepStrictEqual(classify({ title: 'Norwegian Thin Pancakes', ingredients: ['2 eggs'], category: 'Breakfast, Brunch' }),
+    { course: 'Breakfast', cuisine: 'Norwegian', type: 'Vegetarian' });
+  assert.strictEqual(classify({ title: 'Risotto', ingredients: ['chicken stock', 'rice'] }).type, '');
+  assert.strictEqual(classify({ title: 'Fried rice', ingredients: ['bacon'], type: 'Other' }).type, 'Other');
 });

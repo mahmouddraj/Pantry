@@ -147,6 +147,42 @@
     return [amount, line.slice(all.length)];
   }
 
+  const COURSES = [['Breakfast', /breakfast|brunch|pancake|porridge|granola/i], ['Dessert', /dessert|sweet|cake|pavlova|pudding|cookie|biscuit|brownie|ice cream/i],
+    ['Soup', /soup/i], ['Salad', /salad/i], ['Drink', /drink|beverage|cocktail|smoothie/i], ['Side', /side dish|\bsides?\b/i],
+    ['Appetiser', /appeti[sz]er|starter|entr[ée]e|mezz?e|\bdip\b/i], ['Snack', /snack/i], ['Main', /\bmains?\b|main course|dinner|lunch/i],
+    ['Baking', /\bbread\b|baking|muffin|scone/i]];
+  const CUISINES = ['Middle Eastern', 'Mediterranean', 'Lebanese', 'Jordanian', 'Turkish', 'Moroccan', 'Greek', 'Italian', 'French', 'Spanish',
+    'Mexican', 'Indian', 'Chinese', 'Japanese', 'Korean', 'Thai', 'Vietnamese', 'American', 'Australian', 'British', 'Norwegian'];
+  const TYPES = [['Lamb', /\blamb\b/i], ['Chicken', /\bchicken\b/i], ['Beef', /\b(beef|steak|brisket)\b/i],
+    ['Pork', /\b(pork|bacon|ham|chorizo|prosciutto)\b/i], ['Turkey', /\bturkey\b/i],
+    ['Seafood', /\b(fish|salmon|tuna|prawns?|shrimp|calamari|squid|mussels?|barramundi|cod|seafood)\b/i]];
+  // Stocks and sauces don't decide what kind of dish it is.
+  const FLAVOURING = /\b(chicken|beef|fish|lamb|pork)[ -](stock|broth|bouillon|sauce|seasoning|powder)\b/gi;
+
+  const first = (table, texts) => {
+    for (const text of texts) {
+      const found = table.find(([, pattern]) => pattern.test(text));
+      if (found) return found[0];
+    }
+    return '';
+  };
+  const titleCase = s => s.replace(/\b[a-z]/g, c => c.toUpperCase());
+
+  // Anything the user (or the site) set wins; the rest is worked out from the text.
+  function classify(r) {
+    const tags = r.category || '';
+    const title = r.title || '';
+    const lines = (r.ingredients || []).join('\n');
+    const cuisines = CUISINES.map(c => [c, new RegExp('\\b' + c + '\\b', 'i')]);
+    let type = first(TYPES, [title, lines.replace(FLAVOURING, ' ')]);
+    if (!type && lines && !TYPES.some(([, p]) => p.test(lines)) && !/gelatine?\b|anchov|\bmince\b|sausage|duck|veal|goat/i.test(title + lines)) type = 'Vegetarian';
+    return {
+      course: r.course ?? (first(COURSES, [r.courseText || '', tags, title]) || ''),
+      cuisine: r.cuisine ?? (titleCase((r.cuisineText || '').split(',')[0].trim()) || first(cuisines, [tags, title])),
+      type: r.type ?? type
+    };
+  }
+
   const complete = r => Boolean(r && r.ingredients.length && r.steps.length);
 
   function parseRecipe(html, url) {
@@ -171,6 +207,8 @@
         url: url || '',
         image: picture(r.image),
         category: categories(r),
+        courseText: list(r.recipeCategory).map(clean).join(', '),
+        cuisineText: list(r.recipeCuisine).map(clean).join(', '),
         prep: minutes(r.prepTime),
         cook: minutes(r.cookTime),
         nutrition: nutrition(r.nutrition)
@@ -198,7 +236,7 @@
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale };
+  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);
