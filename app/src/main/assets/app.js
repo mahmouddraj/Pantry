@@ -39,6 +39,7 @@ const app = (() => {
   const appBar = (title, back) => el('header', {}, back && iconButton('back', 'Back', back), el('h1', { textContent: title }));
 
   function show(name, ...nodes) {
+    if (view === 'detail') Native.keepAwake(false);
     view = name;
     document.body.className = name;
     main.replaceChildren(...nodes.filter(Boolean));
@@ -107,7 +108,7 @@ const app = (() => {
       results.replaceChildren(...found.map(([r, t]) => el('button', { className: 'card', onclick: () => detail(r) },
         r.image && picture(r.image, 'thumb'),
         el('div', { className: 'title', textContent: r.title }),
-        el('div', { className: 'meta', textContent: [t.course, t.cuisine, meta(r)].filter(Boolean).join(' · ') }))));
+        el('div', { className: 'meta', textContent: [r.rating && '★ ' + r.rating, t.course, t.cuisine, meta(r)].filter(Boolean).join(' · ') }))));
       if (!found.length) results.append(el('p', { className: 'meta empty', textContent: recipes.length ? 'No recipes match.' : 'No recipes yet. Tap Add recipe to start.' }));
     }
     search.oninput = draw;
@@ -135,7 +136,60 @@ const app = (() => {
   const picture = (src, className) => el('img', { src, className, alt: '', onerror() { this.remove(); } });
   const duration = m => (m >= 60 ? Math.floor(m / 60) + ' hr ' : '') + (m % 60 ? (m % 60) + ' mins' : '');
 
+  // Changes made on the recipe page save straight away.
+  function update(r, changes) {
+    const next = { ...r, ...changes };
+    return persist(recipes.map(x => (x.id === r.id ? next : x))) ? next : null;
+  }
+
+  const today = () => new Date().toISOString();
+  const date = iso => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  function stars(r) {
+    const row = el('div', { className: 'stars' });
+    const draw = () => row.replaceChildren(...[1, 2, 3, 4, 5].map(n => el('button', {
+      textContent: n <= (r.rating || 0) ? '★' : '☆', ariaLabel: n + ' stars',
+      onclick: () => { r = update(current(r), { rating: r.rating === n ? 0 : n }) || r; draw(); }
+    })));
+    draw();
+    return row;
+  }
+  const current = r => recipes.find(x => x.id === r.id) || r;
+
+  function lastMade(r) {
+    const label = el('span');
+    const draw = () => { label.textContent = 'Last made: ' + (r.lastMade ? date(r.lastMade) : 'never'); };
+    draw();
+    return el('div', { className: 'made' }, label,
+      button('Made it today', () => { r = update(current(r), { lastMade: today() }) || r; draw(); }, 'chip'));
+  }
+
+  function comments(r) {
+    const list = el('div');
+    const box = el('textarea', { rows: 3, placeholder: 'e.g. Less salt next time' });
+    function draw() {
+      const all = current(r).comments || [];
+      list.replaceChildren(...all.map((c, i) => el('div', { className: 'comment' },
+        el('div', { className: 'meta', textContent: date(c.date) }),
+        el('p', { textContent: c.text }),
+        button('Delete', () => {
+          if (confirm('Delete this comment?') && update(current(r), { comments: all.filter((_, j) => j !== i) })) draw();
+        }, 'link'))));
+    }
+    draw();
+    return el('section', { className: 'panel' }, el('h3', { textContent: 'Comments' }), list, box,
+      button('Add comment', () => {
+        const text = box.value.trim();
+        if (!text) return;
+        if (update(current(r), { comments: [...(current(r).comments || []), { date: today(), text }] })) {
+          box.value = '';
+          draw();
+        }
+      }, 'tonal'));
+  }
+
   function detail(r) {
+    const ticked = new Set();
     const base = parseInt(r.servings, 10) || 0;
     let serves = base;
     const ingredients = el('ul', { className: 'ingredients' });
@@ -143,9 +197,11 @@ const app = (() => {
     function draw() {
       const factor = base ? serves / base : 1;
       size.textContent = factor === 1 ? r.servings : String(serves);
-      ingredients.replaceChildren(...r.ingredients.map(line => {
+      ingredients.replaceChildren(...r.ingredients.map((line, i) => {
         const [amount, rest] = Recipe.scale(line, factor);
-        return el('li', {}, el('b', { textContent: amount }), rest);
+        const box = el('input', { type: 'checkbox', checked: ticked.has(i),
+          onchange: () => (box.checked ? ticked.add(i) : ticked.delete(i)) });
+        return el('li', {}, el('label', {}, box, el('span', {}, el('b', { textContent: amount }), rest)));
       }));
     }
     const step = by => { serves = Math.max(1, serves + by); draw(); };
@@ -159,10 +215,13 @@ const app = (() => {
           iconButton('back', 'Back', home, 'icon tonal'),
           el('span', { className: 'space' }),
           iconButton('share', 'Share', () => Native.share(shareText(r)), 'icon tonal'),
-          iconButton('edit', 'Edit', () => edit(r), 'icon tonal')),
+          iconButton('edit', 'Edit', () => edit(current(r)), 'icon tonal')),
         el('div', { className: 'caption' }, el('h2', { textContent: r.title }))),
       el('div', { className: 'chips' }, ...[tags.course, tags.type, tags.cuisine].filter(Boolean)
         .map(v => el('span', { className: 'chip', textContent: v }))),
+      stars(r),
+      r.description && el('p', { textContent: r.description }),
+      lastMade(r),
       el('dl', { className: 'panel' },
         ...(web ? row('Source', el('a', { href: r.url, textContent: r.url })) : []),
         ...(r.servings ? row('Serving size', size,
@@ -170,15 +229,30 @@ const app = (() => {
         ...(r.prep ? row('Prep time', duration(r.prep)) : []),
         ...(r.cook ? row('Cook time', duration(r.cook)) : []),
         ...(!r.prep && !r.cook && r.minutes ? row('Total time', duration(r.minutes)) : [])),
-      section('Ingredients', ingredients),
-      section('Directions', el('ol', {}, ...r.steps.map(s => el('li', { textContent: s })))),
+      section('Ingredients', ingredients,
+        button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
+      el('div', { className: 'heading' }, el('h2', { textContent: 'Instructions' }), cookMode()),
+      ...r.steps.map((s, i) => el('section', { className: 'panel step-card', onclick: e => e.currentTarget.classList.toggle('done') },
+        el('h3', { textContent: 'Step ' + (i + 1) }), el('p', { textContent: s }))),
       r.nutrition?.length && section('Nutrition',
         el('p', { className: 'meta', textContent: 'Amount per serving' }),
         el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => row(label, amount)))),
+      comments(r),
       button('Delete recipe', () => {
         if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) home();
       }, 'text'));
     draw();
+  }
+
+  function cookMode() {
+    let on = false;
+    const toggle = button('Cook mode', () => {
+      on = !on;
+      Native.keepAwake(on);
+      toggle.className = on ? 'chip selected' : 'chip';
+      toggle.ariaPressed = String(on);
+    }, 'chip');
+    return toggle;
   }
 
   const shareText = r => [r.title, '', 'Ingredients', ...r.ingredients, '', 'Method', ...r.steps, '', r.url].join('\n').trim();
@@ -198,6 +272,7 @@ const app = (() => {
     const options = (key, defaults) => [...new Set([...defaults, ...known(key)])].sort();
     const form = [
       add('title', 'Name', old.title),
+      add('description', 'Description', old.description, null, 3),
       add('course', 'Course', tags.course, options('course', ['Breakfast', 'Main', 'Side', 'Salad', 'Soup', 'Dessert', 'Snack', 'Appetiser', 'Baking', 'Drink'])),
       add('type', 'Type', tags.type, options('type', ['Beef', 'Chicken', 'Lamb', 'Pork', 'Seafood', 'Turkey', 'Vegetarian'])),
       add('cuisine', 'Cuisine', tags.cuisine, options('cuisine', ['Lebanese', 'Italian', 'Indian', 'Chinese', 'Thai', 'Mexican', 'Greek', 'Australian'])),
@@ -219,6 +294,7 @@ const app = (() => {
           ...old,
           id: old.id || crypto.randomUUID?.() || String(Date.now() + Math.random()),
           title: text('title'),
+          description: text('description'),
           image: text('image'),
           servings: text('servings'),
           prep: number('prep'),
@@ -238,9 +314,7 @@ const app = (() => {
   // Importing a link again updates that recipe instead of adding a copy.
   function review(recipe) {
     const same = recipes.find(x => x.url && x.url === recipe.url);
-    const kept = {};
-    for (const key of ['course', 'type', 'cuisine']) if (same?.[key] !== undefined) kept[key] = same[key];
-    edit(same ? { ...recipe, ...kept, id: same.id } : recipe);
+    edit(same ? { ...same, ...recipe, id: same.id } : recipe);
   }
 
   function paste(url) {

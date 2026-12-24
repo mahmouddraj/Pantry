@@ -11,7 +11,7 @@ test('reads a recipe nested in @graph with sections', () => {
     recipeInstructions: [{ '@type': 'HowToSection', itemListElement: [{ text: '<p>Rinse.</p>' }, { text: 'Simmer.' }] }]
   }] }), 'https://example.com/dal');
   assert.deepStrictEqual(r, {
-    title: "Mum's Dal", servings: '4', minutes: 65, ingredients: ['1 cup lentils', '½ tsp salt'],
+    title: "Mum's Dal", description: '', servings: '4', minutes: 65, ingredients: ['1 cup lentils', '½ tsp salt'],
     steps: ['Rinse.', 'Simmer.'], url: 'https://example.com/dal',
     image: '', category: '', courseText: '', cuisineText: '', prep: 0, cook: 0, nutrition: []
   });

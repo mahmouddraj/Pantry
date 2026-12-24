@@ -348,6 +348,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void keepAwake(boolean on) {
+            runOnUiThread(() -> root.setKeepScreenOn(on));
+        }
+
+        @JavascriptInterface
+        public void copy(String text) {
+            runOnUiThread(() -> {
+                getSystemService(android.content.ClipboardManager.class)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Ingredients", text));
+                toast("Ingredients copied");
+            });
+        }
+
+        @JavascriptInterface
         public void exportBackup(String json) {
             runOnUiThread(() -> {
                 pendingExport = json;

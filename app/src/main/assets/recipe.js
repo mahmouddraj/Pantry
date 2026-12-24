@@ -200,6 +200,7 @@
       if (!r) continue;
       const found = {
         title: clean(r.name),
+        description: clean(r.description),
         servings: clean(String(list(r.recipeYield)[0] ?? '')),
         minutes: minutes(r.totalTime) || minutes(r.prepTime) + minutes(r.cookTime),
         ingredients: items(r.recipeIngredient || r.ingredients),

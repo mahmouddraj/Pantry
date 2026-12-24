@@ -66,3 +66,15 @@ ol { padding-left: 20px; margin: 0; }
 ol li { margin-bottom: 16px; }
 .progress { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--secondary), var(--primary), var(--secondary)); background-size: 200% 100%; animation: slide 1.2s linear infinite; }
 @keyframes slide { to { background-position: -200% 0; } }
+.stars { display: flex; justify-content: center; }
+.stars button { width: 48px; height: 48px; padding: 0; background: none; color: var(--primary); font-size: 28px; }
+.made, .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
+.made { color: var(--muted); font-size: 14px; }
+.ingredients label { display: flex; gap: 14px; align-items: flex-start; padding: 6px 0; }
+.ingredients input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary); }
+.ingredients input:checked + span { text-decoration: line-through; color: var(--outline); }
+.step-card p { margin: 0; }
+.step-card.done { opacity: .45; }
+.comment { border-bottom: 1px solid #44372e; margin-bottom: 12px; padding-bottom: 4px; }
+.comment p { margin: 4px 0; white-space: pre-wrap; }
+.link { background: none; color: var(--primary); padding: 8px 0; font-size: 14px; }
