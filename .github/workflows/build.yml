@@ -3,7 +3,7 @@ on:
   push:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -31,3 +31,12 @@ jobs:
         with:
           name: pantry-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      # The app's update button reads the latest release.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' && env.KEYSTORE_FILE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk pantry.apk
+          gh release create "v$GITHUB_RUN_NUMBER" pantry.apk --target "$GITHUB_SHA" \
+            --title "Pantry $GITHUB_RUN_NUMBER" --notes "$(git log -1 --format=%s)"

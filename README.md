@@ -3,7 +3,7 @@
 Recipe library for Android. Meal planning and shopping list to come.
 
 ## Get the APK
-Actions tab → latest "Build APK" run → download `pantry-apk`, unzip, open the APK on your phone.
+First time: download `pantry.apk` from the latest release. After that, use **Check for update** in the app.
 
 ## Signing key (do this once, before installing)
 Add two repository secrets (Settings → Secrets and variables → Actions):

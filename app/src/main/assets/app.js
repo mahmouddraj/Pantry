@@ -6,6 +6,7 @@ const app = (() => {
   try { if (!broken) recipes = JSON.parse(stored); } catch { broken = true; }
   let view = 'list';
   let waiting = '';
+  let reason = '';
 
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
@@ -152,9 +153,16 @@ const app = (() => {
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);
       if (recipe) return edit(recipe); // review before saving
+      // Try again in a hidden browser before giving up.
+      reason = error || 'No recipe in the page';
+      Native.render(url);
+    },
+    rendered(url, html) {
+      if (view !== 'loading' || url !== waiting) return;
+      const recipe = html && Recipe.parseRecipe(html, url);
+      if (recipe) return edit(recipe);
       paste(url);
-      alert((error ? "Couldn't open that page. " + error : "Couldn't find a recipe on that page.") +
-        ' You can copy the recipe from your browser and paste it here.');
+      alert("Couldn't read a recipe from that page (" + reason + '). You can copy it from your browser and paste it here.');
     },
     restored(json) {
       let incoming;

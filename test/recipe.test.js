@@ -40,3 +40,10 @@ test('reads pasted text, and gives up without headings', () => {
   assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Dal', ['1 cup lentils'], ['Simmer.']]);
   assert.strictEqual(parseText('just some words'), null);
 });
+
+test('prefers the recipe card and drops notes from ingredients', () => {
+  const r = parseText('Ingredients\nlamb\nNotes from Rouba\nbuy bones\nMethod\nlong story\nRecipe card\nIngredients\nlamb\nrice\nMethod\nCook.');
+  assert.deepStrictEqual([r.ingredients, r.steps], [['lamb', 'rice'], ['Cook.']]);
+  const s = parseText('Ingredients\nlamb\nNotes from Rouba\nbuy bones\nMethod\nCook.');
+  assert.deepStrictEqual(s.ingredients, ['lamb']);
+});
