@@ -134,3 +134,16 @@ test('rebuilds a real TikTok caption that arrives as one line', () => {
   assert.strictEqual(r.steps.length, 2);
   assert.ok(r.steps[0].startsWith('Heat oil') && r.steps[1].startsWith('Add water'));
 });
+
+test('copes with stray line breaks in a run-together caption', () => {
+  const intro = 'A crack free Aussie Pav that is so structurally sound you can pick it up. Comment RECIPE or see below. - N x ❤️ PAVLOVA!   ';
+  const list = '160 ml (160g / 2/3 cup) egg whites – 5 to 6 large eggs 270g (1 1/3 cups) caster sugar 1 tsp white vinegar WHIPPED CREAM: 2 cups thickened cream 2 tbsp white sugar';
+  const method = '    1. Preheat oven to 180C/350F (160C fan). 2. Beat egg whites for a long while until the mixture is glossy and there are no sugar grains left, then keep going for another minute or so to be sure.';
+  for (const text of [intro + list + method + '\nEnjoy', intro + list.replace('WHIPPED', '\nWHIPPED') + method]) {
+    const r = parseCaption(text);
+    assert.strictEqual(r.title, 'Pavlova');
+    assert.strictEqual(r.ingredients.length, 6);
+    assert.strictEqual(r.ingredients[0], '160 ml (160g / 2/3 cup) egg whites – 5 to 6 large eggs');
+    assert.ok(r.steps[0].startsWith('Preheat'));
+  }
+});

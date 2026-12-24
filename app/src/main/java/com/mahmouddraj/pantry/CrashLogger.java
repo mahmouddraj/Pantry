@@ -53,7 +53,7 @@ class CrashLogger implements Thread.UncaughtExceptionHandler {
             }
             try (Writer out = new FileWriter(file(context), true)) {
                 out.write(LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH:mm:ss "))
-                        + (line.length() > 2000 ? line.substring(0, 2000) : line) + "\n");
+                        + (line.length() > 4000 ? line.substring(0, 4000) : line) + "\n");
             }
         } catch (IOException ignored) {
             // Logging must never break the app.

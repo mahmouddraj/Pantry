@@ -285,12 +285,14 @@
 
   // TikTok's web page runs the whole caption into one line.
   function parseRunOn(caption, url) {
-    const text = String(caption).replace(/#[\p{L}\p{N}_]+/gu, '').trim();
+    const text = String(caption).replace(/#[\p{L}\p{N}_]+/gu, '').replace(/[\r\n\u2028\u2029]+/g, '  ').trim();
     const first = /(?:^|\s)1[.)]\s+(?=\p{Lu})/u.exec(text);
     if (!first) return null;
     // A wider gap usually separates the introduction from the ingredients.
     const parts = text.slice(0, first.index).trim().split(/\s{2,}/);
-    const list = parts.pop() || '';
+    // Everything from the first part that starts with an amount is ingredients.
+    const from = parts.findIndex(p => /^[\d¼½¾⅓⅔⅛]/.test(p));
+    const list = from < 0 ? parts.pop() || '' : parts.splice(from).join('\n');
     const headed = list.replace(/(?<!,)\s+((?:\p{Lu}{2,}\s+)*\p{Lu}{2,}(?:\s+-\s+\w+)?:)\s*/gu, '\n$1\n')
       .replace(/^.*\bingredients\b\s*:?/i, '');
     const ingredients = splitAmounts(headed).split('\n').map(s => s.trim()).filter(Boolean);
@@ -305,9 +307,9 @@
       rest = rest.slice(next.index).trim();
     }
 
-    // The dish name is usually the last run of capitals before the ingredients.
-    const names = parts.join(' ').match(/(?:\p{Lu}[\p{Lu}'’-]+\s+){2,}\p{Lu}[\p{Lu}'’-]+(?:\s+with\s+[\p{L} ]+)?/gu);
-    const title = names ? names.pop().trim().replace(/\p{Lu}[\p{Lu}'’]+/gu, w => w[0] + w.slice(1).toLowerCase()) : '';
+    // The dish name is usually in capitals just before the ingredients.
+    const name = /((?:\p{Lu}[\p{Lu}'’-]+\s+)*\p{Lu}[\p{Lu}'’-]{3,}!*(?:\s+with\s+[\p{L} ]+)?)\s*$/u.exec(parts.join(' '));
+    const title = name ? name[1].replace(/!/g, '').trim().replace(/\p{Lu}[\p{Lu}'’]+/gu, w => w[0] + w.slice(1).toLowerCase()) : '';
     return {
       title, servings: '', minutes: 0, ingredients,
       steps: steps.flatMap(s => s.split(/\s{2,}/)).map(s => s.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean),
@@ -317,7 +319,7 @@
 
   // Captions are looser than web pages, and often have no "Method" heading.
   function parseCaption(caption, url) {
-    if (String(caption || '').length > 200 && !/[\r\n\u2028\u2029]/.test(caption)) {
+    if (String(caption || '').split(/[\r\n\u2028\u2029]+/).some(line => line.length > 200)) {
       const runOn = parseRunOn(caption, url);
       if (runOn) return runOn;
     }
