@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, parseText, firstUrl } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl, scale } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -12,7 +12,8 @@ test('reads a recipe nested in @graph with sections', () => {
   }] }), 'https://example.com/dal');
   assert.deepStrictEqual(r, {
     title: "Mum's Dal", servings: '4', minutes: 65, ingredients: ['1 cup lentils', '½ tsp salt'],
-    steps: ['Rinse.', 'Simmer.'], url: 'https://example.com/dal'
+    steps: ['Rinse.', 'Simmer.'], url: 'https://example.com/dal',
+    image: '', category: '', prep: 0, cook: 0, nutrition: []
   });
 });
 
@@ -58,4 +59,25 @@ test('fills lists the recipe data leaves out from the page', () => {
 test('reads ingredients given as objects or groups', () => {
   const r = parseRecipe(page({ '@type': 'Recipe', name: 'x', recipeIngredient: [[{ name: 'lamb' }], { text: 'rice' }] }));
   assert.deepStrictEqual(r.ingredients, ['lamb', 'rice']);
+});
+
+test('reads photo, category, times and nutrition', () => {
+  const r = parseRecipe(page({ '@type': 'Recipe', name: 'Pancakes', image: [{ url: 'https://example.com/p.jpg' }],
+    recipeCategory: 'Breakfast, Brunch', recipeCuisine: ['Norwegian'], prepTime: 'PT30M', cookTime: 'PT30M',
+    recipeIngredient: ['2 eggs'], recipeInstructions: ['Beat.'], nutrition: { calories: '150.6', fatContent: '4.7' } }));
+  assert.deepStrictEqual([r.image, r.category, r.prep, r.cook, r.nutrition],
+    ['https://example.com/p.jpg', 'Breakfast, Brunch, Norwegian', 30, 30, [['Calories', '150.6'], ['Total Fat', '4.7 g']]]);
+});
+
+test('scales ingredient amounts', () => {
+  assert.deepStrictEqual(scale('1 1/4 cups white flour', 2), ['2 1/2 cups', ' white flour']);
+  assert.deepStrictEqual(scale('½ tsp salt', 1), ['½ tsp', ' salt']);
+  assert.deepStrictEqual(scale('1½kg lamb', 2), ['3kg', ' lamb']);
+  assert.deepStrictEqual(scale('2-3 large onions', 2), ['4-6', ' large onions']);
+  assert.deepStrictEqual(scale('Salt to taste', 2), ['', 'Salt to taste']);
+});
+
+test('shows awkward scaled amounts as kitchen fractions', () => {
+  assert.strictEqual(scale('3 cups milk', 9 / 8)[0], '3 3/8 cups');
+  assert.strictEqual(scale('250 g flour', 9 / 8)[0], '281 g');
 });

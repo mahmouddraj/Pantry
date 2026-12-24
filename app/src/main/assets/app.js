@@ -19,6 +19,7 @@ const app = (() => {
 
   function show(name, ...nodes) {
     view = name;
+    document.body.className = name;
     main.replaceChildren(...nodes.filter(Boolean));
     window.scrollTo(0, 0);
   }
@@ -42,6 +43,7 @@ const app = (() => {
         .filter(r => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
         .sort((a, b) => a.title.localeCompare(b.title));
       results.replaceChildren(...found.map(r => el('button', { className: 'card', onclick: () => detail(r) },
+        r.image && picture(r.image, 'thumb'),
         el('div', { textContent: r.title }),
         el('div', { className: 'meta', textContent: meta(r) }))));
       if (!found.length) results.append(el('p', { className: 'meta', textContent: recipes.length ? 'No matches.' : 'No recipes yet.' }));
@@ -66,51 +68,102 @@ const app = (() => {
 
   const meta = r => [r.minutes && r.minutes + ' min', r.servings && 'Serves ' + r.servings].filter(Boolean).join(' · ');
 
+  const section = (title, ...nodes) => el('section', {}, el('h3', { textContent: title }), ...nodes);
+  const picture = (src, className) => el('img', { src, className, alt: '', onerror() { this.remove(); } });
+  const duration = m => (m >= 60 ? Math.floor(m / 60) + ' hr ' : '') + (m % 60 ? (m % 60) + ' mins' : '');
+
   function detail(r) {
+    const base = parseInt(r.servings, 10) || 0;
+    let serves = base;
+    const ingredients = el('ul', { className: 'ingredients' });
+    const size = el('span', { textContent: r.servings });
+    function draw() {
+      const factor = base ? serves / base : 1;
+      size.textContent = factor === 1 ? r.servings : String(serves);
+      ingredients.replaceChildren(...r.ingredients.map(line => {
+        const [amount, rest] = Recipe.scale(line, factor);
+        return el('li', {}, el('b', { textContent: amount }), rest);
+      }));
+    }
+    const step = by => { serves = Math.max(1, serves + by); draw(); };
+    const row = (label, ...value) => [el('dt', { textContent: label }), el('dd', {}, ...value)];
+    const web = /^https?:/i.test(r.url);
     show('detail',
-      el('h2', { textContent: r.title }),
-      el('p', { className: 'meta', textContent: meta(r) }),
-      el('h3', { textContent: 'Ingredients' }),
-      el('ul', {}, ...r.ingredients.map(i => el('li', { textContent: i }))),
-      el('h3', { textContent: 'Method' }),
-      el('ol', {}, ...r.steps.map(s => el('li', { textContent: s }))),
-      /^https?:/i.test(r.url) && el('p', {}, el('a', { href: r.url, textContent: 'Original recipe' })),
-      button('Edit', () => edit(r)),
-      button('Delete', () => {
+      el('div', { className: r.image ? 'hero photo' : 'hero' },
+        r.image && picture(r.image),
+        el('div', { className: 'bar' },
+          button('←', home, 'pill'),
+          el('span', { className: 'space' }),
+          button('Share', () => Native.share(shareText(r)), 'pill'),
+          button('Edit', () => edit(r), 'pill')),
+        el('div', { className: 'caption' },
+          el('h2', { textContent: r.title }),
+          r.category && el('div', { textContent: r.category }))),
+      el('dl', {},
+        ...(web ? row('Source', el('a', { href: r.url, textContent: r.url })) : []),
+        ...(r.servings ? row('Serving size', size,
+          base && button('−', () => step(-1), 'step'), base && button('+', () => step(1), 'step')) : []),
+        ...(r.prep ? row('Prep time', duration(r.prep)) : []),
+        ...(r.cook ? row('Cook time', duration(r.cook)) : []),
+        ...(!r.prep && !r.cook && r.minutes ? row('Total time', duration(r.minutes)) : [])),
+      section('Ingredients', ingredients),
+      section('Directions', el('ol', {}, ...r.steps.map(s => el('li', { textContent: s })))),
+      r.nutrition?.length && section('Nutrition',
+        el('p', { className: 'meta', textContent: 'Amount per serving' }),
+        el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => row(label, amount)))),
+      button('Delete recipe', () => {
         if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) home();
-      }, 'plain'),
-      button('Back', home, 'plain'));
+      }, 'plain'));
+    draw();
   }
+
+  const shareText = r => [r.title, '', 'Ingredients', ...r.ingredients, '', 'Method', ...r.steps, '', r.url].join('\n').trim();
 
   function edit(r) {
     const old = r || { title: '', servings: '', minutes: 0, ingredients: [], steps: [], url: '' };
+    const saved = recipes.find(x => x.id === old.id);
     const field = (label, value, tag = 'input', rows) => {
-      const input = el(tag, { value });
+      const input = el(tag, { value: value || '' });
       if (rows) input.rows = rows;
       return { input, nodes: [el('label', { textContent: label }), input] };
     };
     const title = field('Name', old.title);
+    const category = field('Category', old.category);
+    const image = field('Photo link (https)', old.image);
     const servings = field('Serves', old.servings);
-    const time = field('Minutes', old.minutes || '');
+    const prep = field('Prep minutes', old.prep);
+    const cook = field('Cook minutes', old.cook);
     const ingredients = field('Ingredients (one per line)', old.ingredients.join('\n'), 'textarea', 8);
     const method = field('Method (one step per line)', old.steps.join('\n'), 'textarea', 8);
     const lines = f => f.input.value.split('\n').map(s => s.trim()).filter(Boolean);
+    const number = f => parseInt(f.input.value, 10) || 0;
     show('edit',
-      ...[title, servings, time, ingredients, method].flatMap(f => f.nodes),
+      ...[title, category, image, servings, prep, cook, ingredients, method].flatMap(f => f.nodes),
       button('Save', () => {
         if (!title.input.value.trim()) return alert('Give the recipe a name.');
-        const saved = {
+        const next = {
+          ...old,
           id: old.id || crypto.randomUUID?.() || String(Date.now() + Math.random()),
           title: title.input.value.trim(),
+          category: category.input.value.trim(),
+          image: image.input.value.trim(),
           servings: servings.input.value.trim(),
-          minutes: parseInt(time.input.value, 10) || 0,
+          prep: number(prep),
+          cook: number(cook),
+          minutes: number(prep) + number(cook) === (old.prep || 0) + (old.cook || 0)
+            ? old.minutes : number(prep) + number(cook),
           ingredients: lines(ingredients),
-          steps: lines(method),
-          url: old.url
+          steps: lines(method)
         };
-        if (persist([...recipes.filter(x => x.id !== saved.id), saved])) detail(saved);
+        if (persist([...recipes.filter(x => x.id !== next.id), next])) detail(next);
       }),
-      button('Cancel', () => (old.id ? detail(old) : home()), 'plain'));
+      button('Cancel', () => (saved ? detail(saved) : home()), 'plain'));
+  }
+
+  // Importing a link again updates that recipe instead of adding a copy.
+  function review(recipe) {
+    const same = recipes.find(x => x.url && x.url === recipe.url);
+    edit(same ? { ...recipe, id: same.id } : recipe);
   }
 
   function paste(url) {
@@ -153,7 +206,7 @@ const app = (() => {
     fetched(url, html, error) {
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);
-      if (Recipe.complete(recipe)) return edit(recipe); // review before saving
+      if (Recipe.complete(recipe)) return review(recipe);
       partial = recipe || null;
       // Try again in a hidden browser before giving up.
       reason = error || 'No recipe in the page';
@@ -163,7 +216,7 @@ const app = (() => {
       if (view !== 'loading' || url !== waiting) return;
       const recipe = (html && Recipe.parseRecipe(html, url)) || partial;
       if (recipe) {
-        edit(recipe);
+        review(recipe);
         if (!Recipe.complete(recipe)) alert('Part of this recipe is missing. Add it from the page before saving.');
         return;
       }

@@ -76,7 +76,8 @@ public class MainActivity extends Activity {
         });
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF2F6B4F);
+        root.setBackgroundColor(0xFF000000);
+        web.setBackgroundColor(0xFF000000);
         root.addView(web);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets i = insets.getInsets(
@@ -337,6 +338,13 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "?";
             }
+        }
+
+        @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, text), "Share recipe")));
         }
 
         @JavascriptInterface
