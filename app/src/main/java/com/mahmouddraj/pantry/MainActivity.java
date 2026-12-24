@@ -72,6 +72,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Thread.UncaughtExceptionHandler crash = Thread.getDefaultUncaughtExceptionHandler();
+        if (!(crash instanceof CrashLogger)) {
+            Thread.setDefaultUncaughtExceptionHandler(new CrashLogger(getApplicationContext(), crash));
+        }
         if (state != null && state.getString("photo") != null) photo = Uri.parse(state.getString("photo"));
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -452,7 +456,7 @@ public class MainActivity extends Activity {
     }
 
     // Short share links redirect to the video. Stop there, without loading the page itself.
-    private static String videoAddress(String address) throws IOException {
+    private static String videoAddress(String address, java.util.function.Consumer<String> log) throws IOException {
         URL url = new URL(address.replaceFirst("^http:", "https:"));
         for (int hop = 0; hop < 5; hop++) {
             if (url.getPath().contains("/video/") || url.getPath().contains("/photo/")) break;
@@ -469,6 +473,8 @@ public class MainActivity extends Activity {
             try {
                 int code = c.getResponseCode();
                 String next = c.getHeaderField("Location");
+                if (log != null) log.accept("short link: " + code + " from " + url.getHost() + url.getPath()
+                        + " to " + String.valueOf(next).split("\\?")[0]);
                 if (code < 300 || code > 399 || next == null) {
                     throw new IOException("The short link answered " + code + " without a video address");
                 }
@@ -483,7 +489,7 @@ public class MainActivity extends Activity {
     // TikTok publishes each video's caption through its embed service.
     private void readTikTok(String address) {
         try {
-            String video = videoAddress(address);
+            String video = videoAddress(address, line -> CrashLogger.write(this, line));
             call("app.tiktokReply", address,
                     download("https://www.tiktok.com/oembed?url=" + Uri.encode(video), "application/json"), null);
         } catch (Exception e) {
@@ -631,6 +637,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void tiktok(String url) {
             new Thread(() -> readTikTok(url)).start();
+        }
+
+        @JavascriptInterface
+        public void log(String line) {
+            CrashLogger.write(MainActivity.this, line);
+        }
+
+        @JavascriptInterface
+        public void clearLog() {
+            CrashLogger.file(MainActivity.this).delete();
+        }
+
+        @JavascriptInterface
+        public void shareLog() {
+            String header;
+            try {
+                header = "Pantry " + installedVersion() + ", Android " + android.os.Build.VERSION.RELEASE
+                        + ", " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + "\n\n";
+            } catch (Exception e) {
+                header = "";
+            }
+            share(header + CrashLogger.read(MainActivity.this));
         }
 
         @JavascriptInterface

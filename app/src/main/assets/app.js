@@ -21,6 +21,10 @@ const app = (() => {
   let reason = '';
   let partial = null;
 
+  // For troubleshooting. Never pass tokens or recipe text in here.
+  const log = message => Native.log?.(message);
+  window.onerror = (message, source, line) => log('script error: ' + message + ' at line ' + line);
+
   const filters = { course: '', cuisine: '', type: '' };
   let query = '';
 
@@ -92,6 +96,7 @@ const app = (() => {
 
   function syncStatus(text) {
     syncNote = text;
+    log('sync: ' + text);
     const note = document.getElementById('sync');
     if (note) note.textContent = text;
   }
@@ -160,7 +165,11 @@ const app = (() => {
         button('Check for update', () => {
           document.getElementById('update').textContent = 'Checking…';
           Native.checkUpdate();
-        }, 'tonal')));
+        }, 'tonal')),
+      el('div', { className: 'panel' }, el('h3', { textContent: 'Help' }),
+        el('p', { className: 'meta', textContent: 'Logs include the links you imported and error messages, but not your token.' }),
+        button('Share logs', () => Native.shareLog(), 'tonal'),
+        button('Clear logs', () => { Native.clearLog(); alert('Logs cleared'); }, 'text')));
   }
 
   function home() {
@@ -414,6 +423,7 @@ const app = (() => {
     const url = Recipe.firstUrl(text);
     if (!url) return alert("That doesn't look like a link.");
     waiting = url;
+    log('import: ' + url.split('?')[0] + ' (' + (Recipe.social(url) || 'website') + ')');
     show('loading', appBar('Importing', home), el('div', { className: 'progress' }), el('p', { textContent: 'Fetching the recipe…' }));
     const site = Recipe.social(url);
     if (site === 'tiktok') Native.tiktok(url);
@@ -423,6 +433,7 @@ const app = (() => {
 
   function fromCaption(url, caption, image, error) {
     const recipe = Recipe.parseCaption(caption, url);
+    log('caption: ' + (caption || '').length + ' characters, ' + (recipe ? 'recipe found' : 'no ingredient list'));
     if (recipe) {
       review({ ...recipe, image: image || '' });
       alert('Check this against the video before saving.');
@@ -460,6 +471,7 @@ const app = (() => {
       synced();
     },
     scanned(text, error) {
+      log('scan: ' + (error || (text || '').length + ' characters'));
       if (!(view === 'list' || view === 'detail' || (view === 'loading' && waiting === 'scan'))) return;
       if (error || !text || !text.trim()) {
         home();
@@ -477,6 +489,7 @@ const app = (() => {
     },
     shared: importLink,
     updateStatus(message, available) {
+      log('update: ' + message);
       const note = document.getElementById('update');
       if (!note) return;
       note.textContent = message;
@@ -491,6 +504,7 @@ const app = (() => {
       note.after(install);
     },
     fetched(url, html, error) {
+      log('page: ' + (html ? html.length + ' characters' : 'failed, ' + error));
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);
       if (Recipe.complete(recipe)) return review(recipe);
@@ -500,12 +514,14 @@ const app = (() => {
       Native.render(url);
     },
     tiktokReply(url, json, error) {
+      log('tiktok: ' + (error || 'reply ' + String(json).slice(0, 300)));
       if (view !== 'loading' || url !== waiting) return;
       let post = {};
       try { post = JSON.parse(json) || {}; } catch { /* handled as no caption */ }
       fromCaption(url, post.title || '', /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '', error);
     },
     rendered(url, html) {
+      log('hidden browser: ' + (html ? html.length + ' characters' : 'nothing'));
       if (view !== 'loading' || url !== waiting) return;
       if (Recipe.social(url)) {
         const post = Recipe.preview(html || '');
