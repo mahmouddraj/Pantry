@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, firstUrl } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -28,4 +28,15 @@ test('skips broken JSON and returns null with no recipe', () => {
 
 test('finds the link inside shared text', () => {
   assert.strictEqual(firstUrl('Try this https://example.com/a?b=1 yum'), 'https://example.com/a?b=1');
+});
+
+test('falls back to headings when a page has no recipe data', () => {
+  const r = parseRecipe('<nav><li>Ingredients</li></nav><h1>Mansaf</h1><h2>Ingredients:</h2><ul>\n<li>1kg <b>lamb</b></li></ul><h2>Method</h2><p>Boil the\nlamb.</p><h3>Notes</h3><p>x</p>', 'u');
+  assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Mansaf', ['1kg lamb'], ['Boil the lamb.']]);
+});
+
+test('reads pasted text, and gives up without headings', () => {
+  const r = parseText('Dal\n\nIngredients (serves 4)\n• 1 cup lentils\nInstructions\nSimmer.');
+  assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Dal', ['1 cup lentils'], ['Simmer.']]);
+  assert.strictEqual(parseText('just some words'), null);
 });

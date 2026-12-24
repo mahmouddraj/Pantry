@@ -49,6 +49,7 @@ const app = (() => {
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
       link,
       button('Import from link', () => importLink(link.value)),
+      button('Paste recipe text', () => paste(), 'plain'),
       button('Add manually', () => edit(), 'plain'),
       search, results,
       button('Back up recipes', () => Native.exportBackup(JSON.stringify(recipes)), 'plain'),
@@ -105,6 +106,17 @@ const app = (() => {
       button('Cancel', () => (old.id ? detail(old) : home()), 'plain'));
   }
 
+  function paste(url) {
+    const box = el('textarea', { rows: 14, placeholder: 'Paste the recipe here, including the "Ingredients" and "Method" headings' });
+    show('paste', box,
+      button('Read recipe', () => {
+        const recipe = Recipe.parseText(box.value, '', url);
+        if (recipe) return edit(recipe);
+        alert('I need an "Ingredients" line and a "Method" (or "Instructions") line.');
+      }),
+      button('Cancel', home, 'plain'));
+  }
+
   function importLink(text) {
     const url = Recipe.firstUrl(text);
     if (!url) return alert("That doesn't look like a link.");
@@ -121,8 +133,9 @@ const app = (() => {
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);
       if (recipe) return edit(recipe); // review before saving
-      home();
-      alert(error ? "Couldn't open that page. " + error : 'No recipe data found on that page. You can add it manually.');
+      paste(url);
+      alert((error ? "Couldn't open that page. " + error : "Couldn't find a recipe on that page.") +
+        ' You can copy the recipe from your browser and paste it here.');
     },
     restored(json) {
       let incoming;

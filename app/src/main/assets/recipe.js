@@ -40,6 +40,35 @@
     return m ? (m[1] || 0) * 1440 + (m[2] || 0) * 60 + Number(m[3] || 0) : 0;
   }
 
+  // Fallback for pages and pasted text with no recipe data: go by the headings.
+  function parseText(text, title, url) {
+    const lines = String(text).split('\n').map(s => s.replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, '')).filter(Boolean);
+    const heading = words => new RegExp('^(?:' + words + ')(?:\\s*[:(].{0,30}|\\s+for\\b.{0,30})?$', 'i');
+    const isIngredients = heading('ingredients?');
+    const isMethod = heading('method|instructions|directions|preparation|steps');
+    const isEnd = /^(notes?|nutrition|tips|comments?|reviews?|leave a |related|you (may|might)|share\b|did you make)/i;
+    const start = lines.findIndex(l => isIngredients.test(l));
+    const middle = lines.findIndex((l, i) => i > start && isMethod.test(l));
+    if (start < 0 || middle < 0) return null;
+    let end = lines.findIndex((l, i) => i > middle && isEnd.test(l));
+    if (end < 0) end = Math.min(lines.length, middle + 41);
+    const ingredients = lines.slice(start + 1, middle);
+    const method = lines.slice(middle + 1, end);
+    if (!ingredients.length || !method.length || ingredients.length > 80) return null;
+    return { title: title || (start > 0 ? lines[0] : ''), servings: '', minutes: 0, ingredients, steps: method, url: url || '' };
+  }
+
+  function parsePage(html, url) {
+    const body = html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|nav|header|footer|svg|noscript)\b[\s\S]*?<\/\1>/gi, '\n')
+      .replace(/\s+/g, ' ')
+      .replace(/<\/?(p|div|li|ul|ol|h[1-6]|br|tr|section|article)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]*>/g, '');
+    const h1 = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+    return parseText(decode(body), h1 ? clean(h1[1]) : '', url);
+  }
+
   function parseRecipe(html, url) {
     const scripts = html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi);
     for (const [, body] of scripts) {
@@ -61,7 +90,7 @@
         url: url || ''
       };
     }
-    return null;
+    return parsePage(html, url);
   }
 
   function firstUrl(text) {
@@ -69,7 +98,7 @@
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, firstUrl };
+  const api = { parseRecipe, parseText, firstUrl };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);
