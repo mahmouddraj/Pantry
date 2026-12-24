@@ -20,7 +20,6 @@ const app = (() => {
   let waiting = '';
   let reason = '';
   let partial = null;
-  let video = null;
 
   // For troubleshooting. Never pass tokens or recipe text in here.
   const log = message => Native.log?.(message);
@@ -41,6 +40,7 @@ const app = (() => {
     back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
     add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
     more: 'M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z',
+    filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
     edit: 'M3 17.2V21h3.8L17.8 10 14 6.2 3 17.2zM20.7 7a1 1 0 000-1.4l-2.3-2.3a1 1 0 00-1.4 0l-1.8 1.8L19 8.9z',
     share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
   };
@@ -173,33 +173,51 @@ const app = (() => {
         button('Clear logs', () => { Native.clearLog(); alert('Logs cleared'); }, 'text')));
   }
 
+  const PLURALS = { Breakfast: 'Breakfast', Main: 'Mains', Side: 'Sides', Dessert: 'Desserts', Snack: 'Snacks' };
+  const chip = (label, selected, onclick) => el('button', {
+    textContent: label, onclick, className: selected ? 'chip selected' : 'chip', ariaPressed: String(selected)
+  });
+
+  function filterSheet(tagged, draw) {
+    const body = el('div');
+    const fill = () => body.replaceChildren(...[['type', 'Type'], ['cuisine', 'Cuisine']].map(([key, label]) => {
+      const values = [...new Set(tagged.map(([, t]) => t[key]).filter(Boolean))].sort();
+      return el('div', {}, el('h3', { textContent: label }),
+        values.length ? el('div', { className: 'chips' }, ...values.map(v => chip(v, filters[key] === v,
+          () => { filters[key] = filters[key] === v ? '' : v; fill(); draw(); })))
+          : el('p', { className: 'meta', textContent: 'Nothing tagged yet.' }));
+    }));
+    fill();
+    const sheet = el('div', { className: 'sheet' }, el('h2', { textContent: 'Filter' }), body,
+      button('Show recipes', closeSheet),
+      button('Clear filters', () => { filters.type = filters.cuisine = ''; fill(); draw(); }, 'text'));
+    main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
+  }
+
   function home() {
-    const search = el('input', { type: 'search', className: 'search', placeholder: 'Search recipes or ingredients', value: query });
-    const bars = el('div');
+    const search = el('input', { type: 'search', placeholder: 'Search recipes', value: query });
+    const courses = el('div', { className: 'chips scroll' });
+    const active = el('div', { className: 'chips' });
     const results = el('div', { className: 'cards' });
     const tagged = recipes.map(r => [r, Recipe.classify(r)]);
     function draw() {
       query = search.value;
       const q = query.toLowerCase();
-      bars.replaceChildren(...[['course', 'Course'], ['type', 'Type'], ['cuisine', 'Cuisine']].map(([key, label]) => {
-        const values = [...new Set(tagged.map(([, t]) => t[key]).filter(Boolean))].sort();
-        if (!values.includes(filters[key])) filters[key] = '';
-        return values.length && el('div', { className: 'filters' },
-          el('span', { textContent: label }),
-          el('div', { className: 'chips' }, ...values.map(v => el('button', {
-            textContent: v, className: filters[key] === v ? 'chip selected' : 'chip',
-            ariaPressed: String(filters[key] === v),
-            onclick: () => { filters[key] = filters[key] === v ? '' : v; draw(); }
-          }))));
-      }).filter(Boolean));
+      for (const key of ['type', 'cuisine']) if (!tagged.some(([, t]) => t[key] === filters[key])) filters[key] = '';
+      courses.replaceChildren(
+        chip('All', !filters.course, () => { filters.course = ''; draw(); }),
+        ...Recipe.COURSE_NAMES.map(c => chip(PLURALS[c], filters.course === c, () => { filters.course = c; draw(); })));
+      active.replaceChildren(...['type', 'cuisine'].filter(k => filters[k])
+        .map(k => chip(filters[k] + '  ✕', true, () => { filters[k] = ''; draw(); })));
       const found = tagged
-        .filter(([r, t]) => Object.keys(filters).every(k => !filters[k] || t[k] === filters[k]))
+        .filter(([, t]) => Object.keys(filters).every(k => !filters[k] || t[k] === filters[k]))
         .filter(([r]) => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
         .sort(([a], [b]) => a.title.localeCompare(b.title));
       results.replaceChildren(...found.map(([r, t]) => el('button', { className: 'card', onclick: () => detail(r) },
-        r.image && picture(r.image, 'thumb'),
+        el('div', { className: 'thumb' }, el('span', { textContent: (r.title[0] || '?').toUpperCase() }),
+          r.image && picture(r.image)),
         el('div', { className: 'title', textContent: r.title }),
-        el('div', { className: 'meta', textContent: [r.rating && '★ ' + r.rating, t.course, t.cuisine, meta(r)].filter(Boolean).join(' · ') }))));
+        el('div', { className: 'meta', textContent: [r.rating && '★ ' + r.rating, r.minutes && duration(r.minutes), t.type].filter(Boolean).join(' · ') }))));
       if (!found.length) results.append(el('p', { className: 'meta empty', textContent: recipes.length ? 'No recipes match.' : 'No recipes yet. Tap Add recipe to start.' }));
     }
     search.oninput = draw;
@@ -207,12 +225,11 @@ const app = (() => {
     header.append(iconButton('more', 'Settings', settings));
     show('list', header,
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
-      search, bars, results,
+      el('div', { className: 'search' }, search, iconButton('filter', 'Filter', () => filterSheet(tagged, draw))),
+      courses, active, results,
       el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'));
     draw();
   }
-
-  const meta = r => [r.minutes && r.minutes + ' min', r.servings && 'Serves ' + r.servings].filter(Boolean).join(' · ');
 
   function field(label, input, list) {
     const wrap = el('label', { className: 'field' }, input, el('span', { textContent: label }));
@@ -225,7 +242,7 @@ const app = (() => {
 
   const section = (title, ...nodes) => el('section', { className: 'panel' }, el('h3', { textContent: title }), ...nodes);
   const picture = (src, className) => el('img', { src, className, alt: '', onerror() { this.remove(); } });
-  const duration = m => (m >= 60 ? Math.floor(m / 60) + ' hr ' : '') + (m % 60 ? (m % 60) + ' mins' : '');
+  const duration = m => [m >= 60 && Math.floor(m / 60) + ' hr', m % 60 && (m % 60) + ' min'].filter(Boolean).join(' ');
 
   // Changes made on the recipe page save straight away.
   function update(r, changes) {
@@ -297,9 +314,38 @@ const app = (() => {
       }));
     }
     const step = by => { serves = Math.max(1, serves + by); draw(); };
-    const row = (label, ...value) => [el('dt', { textContent: label }), el('dd', {}, ...value)];
-    const web = /^https?:/i.test(r.url);
     const tags = Recipe.classify(r);
+    const stat = (label, ...value) => el('div', { className: 'stat' }, el('small', { textContent: label }), el('div', {}, ...value));
+    const stats = [
+      r.prep && stat('Prep', duration(r.prep)),
+      r.cook && stat('Cook', duration(r.cook)),
+      !r.prep && !r.cook && r.minutes && stat('Time', duration(r.minutes)),
+      r.servings && stat('Serves',
+        base && button('−', () => step(-1), 'step'), size, base && button('+', () => step(1), 'step'))
+    ].filter(Boolean);
+    let site = '';
+    try { if (/^https?:/i.test(r.url)) site = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* no link shown */ }
+
+    const panels = {
+      Ingredients: el('div', {}, ingredients,
+        button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
+      Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
+        ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
+          el('b', { textContent: i + 1 }), el('p', { textContent: s })))),
+      Notes: el('div', {}, lastMade(r), comments(r),
+        r.nutrition?.length && el('section', { className: 'panel' }, el('h3', { textContent: 'Nutrition per serving' }),
+          el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => [el('dt', { textContent: label }), el('dd', { textContent: amount })]))),
+        button('Delete recipe', () => {
+          if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) home();
+        }, 'text'))
+    };
+    const tabs = el('div', { className: 'tabs', role: 'tablist' });
+    const open = name => {
+      tabs.replaceChildren(...Object.keys(panels).map(key => el('button', {
+        textContent: key, role: 'tab', ariaSelected: String(key === name), onclick: () => open(key) })));
+      for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== name;
+    };
+
     show('detail',
       el('div', { className: r.image ? 'hero photo' : 'hero' },
         r.image && picture(r.image),
@@ -307,32 +353,15 @@ const app = (() => {
           iconButton('back', 'Back', home, 'icon tonal'),
           el('span', { className: 'space' }),
           iconButton('share', 'Share', () => Native.share(shareText(r)), 'icon tonal'),
-          iconButton('edit', 'Edit', () => edit(current(r)), 'icon tonal')),
-        el('div', { className: 'caption' }, el('h2', { textContent: r.title }))),
-      el('div', { className: 'chips' }, ...[tags.course, tags.type, tags.cuisine].filter(Boolean)
-        .map(v => el('span', { className: 'chip', textContent: v }))),
+          iconButton('edit', 'Edit', () => edit(current(r)), 'icon tonal'))),
+      el('h2', { textContent: r.title }),
+      el('div', { className: 'meta' }, [tags.course, tags.type, tags.cuisine].filter(Boolean).join(' · '),
+        site && el('a', { href: r.url, textContent: site })),
       stars(r),
-      r.description && el('p', { textContent: r.description }),
-      lastMade(r),
-      el('dl', { className: 'panel' },
-        ...(web ? row('Source', el('a', { href: r.url, textContent: r.url })) : []),
-        ...(r.servings ? row('Serving size', size,
-          base && button('−', () => step(-1), 'step'), base && button('+', () => step(1), 'step')) : []),
-        ...(r.prep ? row('Prep time', duration(r.prep)) : []),
-        ...(r.cook ? row('Cook time', duration(r.cook)) : []),
-        ...(!r.prep && !r.cook && r.minutes ? row('Total time', duration(r.minutes)) : [])),
-      section('Ingredients', ingredients,
-        button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
-      el('div', { className: 'heading' }, el('h2', { textContent: 'Instructions' }), cookMode()),
-      ...r.steps.map((s, i) => el('section', { className: 'panel step-card', onclick: e => e.currentTarget.classList.toggle('done') },
-        el('h3', { textContent: 'Step ' + (i + 1) }), el('p', { textContent: s }))),
-      r.nutrition?.length && section('Nutrition',
-        el('p', { className: 'meta', textContent: 'Amount per serving' }),
-        el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => row(label, amount)))),
-      comments(r),
-      button('Delete recipe', () => {
-        if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) home();
-      }, 'text'));
+      stats.length && el('div', { className: 'stats' }, ...stats),
+      r.description && el('p', { className: 'description', textContent: r.description, onclick: e => e.currentTarget.classList.toggle('open') }),
+      tabs, ...Object.values(panels));
+    open('Ingredients');
     draw();
   }
 
@@ -362,10 +391,17 @@ const app = (() => {
     };
     const known = key => [...new Set(recipes.map(x => Recipe.classify(x)[key]).filter(Boolean))];
     const options = (key, defaults) => [...new Set([...defaults, ...known(key)])].sort();
+    let course = tags.course;
+    const coursePicker = el('div', { className: 'chips' });
+    const drawCourses = () => coursePicker.replaceChildren(...Recipe.COURSE_NAMES.map(c => chip(c, course === c, () => {
+      course = course === c ? '' : c;
+      drawCourses();
+    })));
+    drawCourses();
     const form = [
       add('title', 'Name', old.title),
       add('description', 'Description', old.description, null, 3),
-      add('course', 'Course', tags.course, options('course', ['Breakfast', 'Main', 'Side', 'Salad', 'Soup', 'Dessert', 'Snack', 'Appetiser', 'Baking', 'Drink'])),
+      coursePicker,
       add('type', 'Type', tags.type, options('type', ['Beef', 'Chicken', 'Lamb', 'Pork', 'Seafood', 'Turkey', 'Vegetarian'])),
       add('cuisine', 'Cuisine', tags.cuisine, options('cuisine', ['Lebanese', 'Italian', 'Indian', 'Chinese', 'Thai', 'Mexican', 'Greek', 'Australian'])),
       add('image', 'Photo link (https)', old.image),
@@ -397,7 +433,8 @@ const app = (() => {
           steps: lines('steps')
         };
         // Store a tag only when it was changed, so automatic ones can still improve.
-        for (const key of ['course', 'type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
+        for (const key of ['type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
+        if (course !== tags.course) next.course = course;
         if (persist([...recipes.filter(x => x.id !== next.id), next])) detail(next);
       }),
       button('Cancel', cancel, 'text'));
@@ -424,28 +461,13 @@ const app = (() => {
     const url = Recipe.firstUrl(text);
     if (!url) return alert("That doesn't look like a link.");
     waiting = url;
-    log('import: ' + url.split('?')[0] + ' (' + (Recipe.social(url) || 'website') + ')');
-    show('loading', appBar('Importing', home), el('div', { className: 'progress' }), el('p', { textContent: 'Fetching the recipe…' }));
-    const site = Recipe.social(url);
-    if (site === 'tiktok') Native.tiktok(url);
-    else if (site === 'instagram') Native.render(url);
-    else Native.fetch(url);
-  }
-
-  function fromCaption(url, caption, image, error) {
-    const recipe = Recipe.parseCaption(caption, url);
-    log('caption: ' + (caption || '').length + ' characters, ' + (recipe ? 'recipe found' : 'no ingredient list'));
-    // The layout of a caption that couldn't be read, with line breaks made visible.
-    if (!recipe && caption) log('caption text: ' + JSON.stringify(caption.slice(0, 3000)));
-    if (recipe) {
-      review({ ...recipe, image: image || '' });
-      alert('Check this against the video before saving.');
-      return;
+    log('import: ' + url.split('?')[0]);
+    if (/^https?:\/\/([\w-]+\.)*(tiktok|instagram)\.com[\/?#]/i.test(url)) {
+      home();
+      return alert("TikTok and Instagram links aren't supported. Share a screenshot of the recipe instead.");
     }
-    paste(url, caption);
-    alert(caption
-      ? 'No ingredient list found. If the recipe is in this caption, add "Ingredients" and "Method" lines. If not, screenshot the video and share it to Pantry.'
-      : "Couldn't read the caption" + (error ? ' (' + error + ')' : '') + '. Copy it from the app and paste it here, or share a screenshot to Pantry.');
+    show('loading', appBar('Importing', home), el('div', { className: 'progress' }), el('p', { textContent: 'Fetching the recipe…' }));
+    Native.fetch(url);
   }
 
   home();
@@ -516,28 +538,9 @@ const app = (() => {
       reason = error || 'No recipe in the page';
       Native.render(url);
     },
-    tiktokReply(url, json, error) {
-      log('tiktok: ' + (error || 'reply ' + String(json).slice(0, 300)));
-      if (view !== 'loading' || url !== waiting) return;
-      let post = {};
-      try { post = JSON.parse(json) || {}; } catch { /* handled as no caption */ }
-      const image = /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '';
-      log('tiktok fields: ' + Object.keys(post).join(', ') + '; title ' + (post.title || '').length + ' characters');
-      if (post.title || error) return fromCaption(url, post.title || '', image, error);
-      // Some replies have no caption, so read it from the video page instead.
-      video = { id: (/player\/v1\/(\d+)/.exec(post.html || '') || [])[1], image };
-      Native.render(url);
-    },
     rendered(url, html) {
       log('hidden browser: ' + (html ? html.length + ' characters' : 'nothing'));
       if (view !== 'loading' || url !== waiting) return;
-      if (Recipe.social(url) === 'tiktok') {
-        return fromCaption(url, Recipe.tiktokCaption(html || '', video?.id), video?.image);
-      }
-      if (Recipe.social(url)) {
-        const post = Recipe.preview(html || '');
-        return fromCaption(url, post.caption, post.image);
-      }
       const recipe = (html && Recipe.parseRecipe(html, url)) || partial;
       if (recipe) {
         review(recipe);

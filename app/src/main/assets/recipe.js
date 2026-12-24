@@ -147,10 +147,12 @@
     return [amount, line.slice(all.length)];
   }
 
+  const COURSE_NAMES = ['Breakfast', 'Main', 'Side', 'Dessert', 'Snack'];
   const COURSES = [['Breakfast', /breakfast|brunch|pancake|porridge|granola/i], ['Dessert', /dessert|sweet|cake|pavlova|pudding|cookie|biscuit|brownie|ice cream/i],
-    ['Soup', /soup/i], ['Salad', /salad/i], ['Drink', /drink|beverage|cocktail|smoothie/i], ['Side', /side dish|\bsides?\b/i],
-    ['Appetiser', /appeti[sz]er|starter|entr[ée]e|mezz?e|\bdip\b/i], ['Snack', /snack/i], ['Main', /\bmains?\b|main course|dinner|lunch/i],
-    ['Baking', /\bbread\b|baking|muffin|scone/i]];
+    ['Side', /side dish|\bsides?\b|salad/i], ['Snack', /snack|appeti[sz]er|starter|entr[ée]e|mezz?e|\bdip\b|drink|beverage|smoothie|muffin|scone|baking/i],
+    ['Main', /\bmains?\b|main course|dinner|lunch|soup/i]];
+  // Courses saved by earlier versions.
+  const OLD_COURSES = { Soup: 'Main', Salad: 'Side', Appetiser: 'Snack', Drink: 'Snack', Baking: 'Snack' };
   const CUISINES = ['Middle Eastern', 'Mediterranean', 'Lebanese', 'Jordanian', 'Turkish', 'Moroccan', 'Greek', 'Italian', 'French', 'Spanish',
     'Mexican', 'Indian', 'Chinese', 'Japanese', 'Korean', 'Thai', 'Vietnamese', 'American', 'Australian', 'British', 'Norwegian'];
   const TYPES = [['Lamb', /\blamb\b/i], ['Chicken', /\bchicken\b/i], ['Beef', /\b(beef|steak|brisket)\b/i],
@@ -177,7 +179,7 @@
     let type = first(TYPES, [title, lines.replace(FLAVOURING, ' ')]);
     if (!type && lines && !TYPES.some(([, p]) => p.test(lines)) && !/gelatine?\b|anchov|\bmince\b|sausage|duck|veal|goat/i.test(title + lines)) type = 'Vegetarian';
     return {
-      course: r.course ?? (first(COURSES, [r.courseText || '', tags, title]) || ''),
+      course: OLD_COURSES[r.course] || (r.course ?? (first(COURSES, [r.courseText || '', tags, title]) || (type && type !== 'Vegetarian' ? 'Main' : ''))),
       cuisine: r.cuisine ?? (titleCase((r.cuisineText || '').split(',')[0].trim()) || first(cuisines, [tags, title])),
       type: r.type ?? type
     };
@@ -232,97 +234,8 @@
     };
   }
 
-  function social(url) {
-    const m = /^https?:\/\/(?:[\w-]+\.)*(instagram\.com|tiktok\.com)(?=[\/?#]|$)/i.exec(url || '');
-    return m ? m[1].split('.')[0].toLowerCase() : '';
-  }
-
-  // Instagram puts the caption in the page's preview tags.
-  function preview(html) {
-    const meta = name => {
-      const tag = new RegExp('<meta[^>]+property=["\']og:' + name + '["\'][^>]*>', 'i').exec(html);
-      const content = tag && /content=(?:"([^"]*)"|'([^']*)')/i.exec(tag[0]);
-      return content ? decode(content[1] ?? content[2]) : '';
-    };
-    const description = meta('description');
-    const quoted = /:\s*["“]([\s\S]*)["”]\.?\s*$/.exec(description);
-    return { caption: quoted ? quoted[1] : '', image: picture(meta('image')) };
-  }
-
-  // A TikTok video page carries its caption in the page data. Match the video's
-  // own ID so a related video's caption is never picked up.
-  function tiktokCaption(html, id) {
-    const found = id && new RegExp('"id":"' + id + '","desc":("(?:[^"\\\\]|\\\\.)*")').exec(html);
-    if (found) {
-      try { return JSON.parse(found[1]); } catch { /* fall through to the preview tags */ }
-    }
-    const meta = /<meta[^>]+property="og:description"[^>]*content="([^"]*)"/i.exec(html);
-    return meta ? decode(meta[1]) : '';
-  }
-
-  // Puts each ingredient of a run-together list on its own line. An amount starts
-  // a new one, unless it is in brackets or continues the words before it.
-  function splitAmounts(text) {
-    const AMOUNT = /^(\d+\s\d\/\d|\d+\/\d+|\d+(\.\d+)?|[¼½¾⅓⅔⅛])(?![\d.\/])/;
-    let out = '';
-    let depth = 0;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (c === '(') depth++;
-      if (c === ')') depth = Math.max(0, depth - 1);
-      if (!depth && i && text[i - 1] === ' ') {
-        const amount = AMOUNT.exec(text.slice(i));
-        if (amount && !/(\/|[-–+]|\b(aka|or|to|x|and|about|approx\.?|of|into|for))\s*$/i.test(out)) {
-          out = out.trimEnd() + '\n' + amount[0];
-          i += amount[0].length - 1;
-          continue;
-        }
-      }
-      out += c;
-    }
-    return out;
-  }
-
-  // TikTok's web page runs the whole caption into one line.
-  function parseRunOn(caption, url) {
-    const text = String(caption).replace(/#[\p{L}\p{N}_]+/gu, '').replace(/[\r\n\u2028\u2029]+/g, '  ').trim();
-    const first = /(?:^|\s)1[.)]\s+(?=\p{Lu})/u.exec(text);
-    if (!first) return null;
-    // A wider gap usually separates the introduction from the ingredients.
-    const parts = text.slice(0, first.index).trim().split(/\s{2,}/);
-    // Everything from the first part that starts with an amount is ingredients.
-    const from = parts.findIndex(p => /^[\d¼½¾⅓⅔⅛]/.test(p));
-    const list = from < 0 ? parts.pop() || '' : parts.splice(from).join('\n');
-    const headed = list.replace(/(?<!,)\s+((?:\p{Lu}{2,}\s+)*\p{Lu}{2,}(?:\s+-\s+\w+)?:)\s*/gu, '\n$1\n')
-      .replace(/^.*\bingredients\b\s*:?/i, '');
-    const ingredients = splitAmounts(headed).split('\n').map(s => s.trim()).filter(Boolean);
-    if (ingredients.filter(l => /^[\d¼½¾⅓⅔⅛]/.test(l)).length < 3) return null;
-
-    let rest = text.slice(first.index).trim();
-    const steps = [];
-    for (let n = 2; ; n++) {
-      const next = new RegExp('\\s' + n + '[.)]\\s+(?=\\p{Lu})', 'u').exec(rest);
-      steps.push(next ? rest.slice(0, next.index) : rest);
-      if (!next) break;
-      rest = rest.slice(next.index).trim();
-    }
-
-    // The dish name is usually in capitals just before the ingredients.
-    const name = /((?:\p{Lu}[\p{Lu}'’-]+\s+)*\p{Lu}[\p{Lu}'’-]{3,}!*(?:\s+with\s+[\p{L} ]+)?)\s*$/u.exec(parts.join(' '));
-    const title = name ? name[1].replace(/!/g, '').trim().replace(/\p{Lu}[\p{Lu}'’]+/gu, w => w[0] + w.slice(1).toLowerCase()) : '';
-    return {
-      title, servings: '', minutes: 0, ingredients,
-      steps: steps.flatMap(s => s.split(/\s{2,}/)).map(s => s.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean),
-      url: url || ''
-    };
-  }
-
-  // Captions are looser than web pages, and often have no "Method" heading.
+  // Looser reading for pasted or scanned text, which may lack headings.
   function parseCaption(caption, url) {
-    if (String(caption || '').split(/[\r\n\u2028\u2029]+/).some(line => line.length > 200)) {
-      const runOn = parseRunOn(caption, url);
-      if (runOn) return runOn;
-    }
     const lines = String(caption || '').split(/\r\n?|\n|\u2028|\u2029|<br\s*\/?>/i)
       .map(s => s.replace(/(?:#[\p{L}\p{N}_]+\s*)+$/u, '').replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, ''))
       .filter(Boolean);
@@ -356,7 +269,7 @@
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, social, preview, parseCaption, tiktokCaption };
+  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

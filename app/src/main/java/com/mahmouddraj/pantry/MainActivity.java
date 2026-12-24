@@ -455,48 +455,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Short share links redirect to the video. Stop there, without loading the page itself.
-    private static String videoAddress(String address, java.util.function.Consumer<String> log) throws IOException {
-        URL url = new URL(address.replaceFirst("^http:", "https:"));
-        for (int hop = 0; hop < 5; hop++) {
-            if (url.getPath().contains("/video/") || url.getPath().contains("/photo/")) break;
-            String host = url.getHost();
-            if (!url.getProtocol().equals("https") || !(host.equals("tiktok.com") || host.endsWith(".tiktok.com"))) {
-                throw new IOException("The link led away from TikTok");
-            }
-            HttpURLConnection c = (HttpURLConnection) url.openConnection();
-            c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(15000);
-            c.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36");
-            try {
-                int code = c.getResponseCode();
-                String next = c.getHeaderField("Location");
-                if (log != null) log.accept("short link: " + code + " from " + url.getHost() + url.getPath()
-                        + " to " + String.valueOf(next).split("\\?")[0]);
-                if (code < 300 || code > 399 || next == null) {
-                    throw new IOException("The short link answered " + code + " without a video address");
-                }
-                url = new URL(url, next);
-            } finally {
-                c.disconnect();
-            }
-        }
-        return "https://" + url.getHost() + url.getPath().replace("/photo/", "/video/");
-    }
-
-    // TikTok publishes each video's caption through its embed service.
-    private void readTikTok(String address) {
-        try {
-            String video = videoAddress(address, line -> CrashLogger.write(this, line));
-            call("app.tiktokReply", address,
-                    download("https://www.tiktok.com/oembed?url=" + Uri.encode(video), "application/json"), null);
-        } catch (Exception e) {
-            call("app.tiktokReply", address, null, String.valueOf(e.getMessage()));
-        }
-    }
-
     private AtomicFile store() {
         return new AtomicFile(new File(getFilesDir(), "recipes.json"));
     }
@@ -632,11 +590,6 @@ public class MainActivity extends Activity {
                     .setType("*/*")
                     .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "application/pdf"})
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILES));
-        }
-
-        @JavascriptInterface
-        public void tiktok(String url) {
-            new Thread(() -> readTikTok(url)).start();
         }
 
         @JavascriptInterface

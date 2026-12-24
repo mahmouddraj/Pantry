@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, parseText, firstUrl, scale, classify, social, preview, parseCaption, tiktokCaption } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl, scale, classify, parseCaption } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -91,25 +91,6 @@ test('works out course, cuisine and type', () => {
   assert.strictEqual(classify({ title: 'Fried rice', ingredients: ['bacon'], type: 'Other' }).type, 'Other');
 });
 
-test('recognises social links without being fooled', () => {
-  assert.strictEqual(social('https://vt.tiktok.com/abc/'), 'tiktok');
-  assert.strictEqual(social('https://www.instagram.com/reel/x/'), 'instagram');
-  assert.strictEqual(social('https://instagram.com.evil.example/x'), '');
-});
-
-test('reads a recipe from a caption', () => {
-  const p = preview('<meta property="og:description" content="5 likes - cook on 1 May: &quot;Garlic pasta&#xa;Ingredients:&#xa;- 200g pasta&#xa;- 2 garlic&#xa;1. Boil.&#xa;2. Toss. #pasta #yum&quot;." />');
-  const r = parseCaption(p.caption, 'u');
-  assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Garlic pasta', ['200g pasta', '2 garlic'], ['Boil.', 'Toss.']]);
-  assert.strictEqual(parseCaption('so good #food'), null);
-});
-
-test('reads the right TikTok caption from page data', () => {
-  const html = '{"id":"9","desc":"other"},{"id":"7","desc":"Dal \\"easy\\"\\nIngredients"}';
-  assert.strictEqual(tiktokCaption(html, '7'), 'Dal "easy"\nIngredients');
-  assert.strictEqual(tiktokCaption(html, '8'), '');
-});
-
 test('reads a caption with no Ingredients or Method headings', () => {
   const r = parseCaption('4 instant noodle cakes\nMONGOLIAN BEEF SAUCE - Mix:\n2 tbsp dark soy sauce\n3 tbsp hoisin sauce\nFOR COOKING:\n500g/ 1 lb beef mince\n\n1. Heat oil.\n2. Add noodles. #noodles');
   assert.strictEqual(r.title, '');
@@ -123,27 +104,9 @@ test('splits captions on any kind of line break', () => {
   assert.deepStrictEqual([r.ingredients, r.steps], [['1 cup lentils'], ['Simmer.']]);
 });
 
-test('rebuilds a real TikTok caption that arrives as one line', () => {
-  const r = parseCaption("🌟NEW!🌟 This One-pan Mongolian Beef just landed on my website! The noodles get cooked in the same pan as everything else rather than boiling or soaking them separately, so it makes this an extra fast dinner with the bonus of less washing up - win! It tastes like your favourite Mongolian Lamb, except we’re using it for noodles. And heres’ a good amount of broccoli too so it’s a complete meal in one pan. See recipe below! - N x ❤️ ONE PAN MONGOLIAN BEEF NOODLES with broccoli   4 instant noodle cakes^ (aka 2 minute noodles, instant ramen noodles), UNCOOKED MONGOLIAN BEEF SAUCE - Mix: 2 tbsp dark soy sauce* 3 tbsp hoisin sauce 2 tbsp mirin** 1/4 tsp Chinese Five Spice Powder 2 tsp sesame oil FOR COOKING: 2 tbsp oil – anything plain flavoured (eg canola, vegetable, peanut) 2 garlic cloves, finely minced 1 onion, halved then sliced 500g/ 1 lb beef mince (ground beef) 5 cups broccoli florets, cut small 2 1/4 cups water   1. Heat oil in a large deep pan over high heat (30cm/12”, or use a large pot). Cook onion and garlic 30 seconds. Add beef and cook, breaking it up as you go, until you no longer see raw beef. Add sauce and stir well until all the beef is coated. Add broccoli and stir just to coat in the sauce. 2. Add water, stir, and let it come up to a simmer. Break noodle cakes in half along the direction of the noodles then squidge into the sauce and beef. Leave 30 seconds, then turn. Leave another 30 seconds then start untangling the noodles, and continue tossing until all the noodles are soft. #noodles");
-  assert.strictEqual(r.title, 'One Pan Mongolian Beef Noodles with broccoli');
-  assert.deepStrictEqual(r.ingredients, [
-    '4 instant noodle cakes^ (aka 2 minute noodles, instant ramen noodles), UNCOOKED', 'MONGOLIAN BEEF SAUCE - Mix:',
-    '2 tbsp dark soy sauce*', '3 tbsp hoisin sauce', '2 tbsp mirin**', '1/4 tsp Chinese Five Spice Powder', '2 tsp sesame oil',
-    'FOR COOKING:', '2 tbsp oil – anything plain flavoured (eg canola, vegetable, peanut)', '2 garlic cloves, finely minced',
-    '1 onion, halved then sliced', '500g/ 1 lb beef mince (ground beef)', '5 cups broccoli florets, cut small', '2 1/4 cups water']);
-  assert.strictEqual(r.steps.length, 2);
-  assert.ok(r.steps[0].startsWith('Heat oil') && r.steps[1].startsWith('Add water'));
-});
 
-test('copes with stray line breaks in a run-together caption', () => {
-  const intro = 'A crack free Aussie Pav that is so structurally sound you can pick it up. Comment RECIPE or see below. - N x ❤️ PAVLOVA!   ';
-  const list = '160 ml (160g / 2/3 cup) egg whites – 5 to 6 large eggs 270g (1 1/3 cups) caster sugar 1 tsp white vinegar WHIPPED CREAM: 2 cups thickened cream 2 tbsp white sugar';
-  const method = '    1. Preheat oven to 180C/350F (160C fan). 2. Beat egg whites for a long while until the mixture is glossy and there are no sugar grains left, then keep going for another minute or so to be sure.';
-  for (const text of [intro + list + method + '\nEnjoy', intro + list.replace('WHIPPED', '\nWHIPPED') + method]) {
-    const r = parseCaption(text);
-    assert.strictEqual(r.title, 'Pavlova');
-    assert.strictEqual(r.ingredients.length, 6);
-    assert.strictEqual(r.ingredients[0], '160 ml (160g / 2/3 cup) egg whites – 5 to 6 large eggs');
-    assert.ok(r.steps[0].startsWith('Preheat'));
-  }
+test('keeps to five courses', () => {
+  assert.strictEqual(classify({ title: 'x', course: 'Soup' }).course, 'Main');
+  assert.strictEqual(classify({ title: 'Greek salad' }).course, 'Side');
+  assert.strictEqual(classify({ title: 'Lamb roast', ingredients: ['lamb'] }).course, 'Main');
 });
