@@ -266,17 +266,28 @@
       .map(s => s.replace(/(?:#[\p{L}\p{N}_]+\s*)+$/u, '').replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, ''))
       .filter(Boolean);
     if (!lines.length) return null;
-    const title = lines[0].length > 80 ? lines[0].slice(0, 77) + '…' : lines[0];
+    const amount = l => /^(\d|[¼½¾⅓⅔⅛]|a (pinch|handful)\b)/i.test(l) && !/^\d+\s*[.)]\s/.test(l);
+    const heading = amount(lines[0]) || /:$/.test(lines[0]);
+    const title = heading ? '' : lines[0].length > 80 ? lines[0].slice(0, 77) + '…' : lines[0];
+    const numbered = l => l.replace(/^(step\s*)?\d+\s*[.):]\s+/i, '');
     const full = parseText(lines.join('\n'), title, url);
-    if (full) return full;
-    const start = lines.findIndex(l => l.length < 40 && /\bingredients?\b/i.test(l));
-    if (start < 0) return null;
-    const rest = lines.slice(start + 1);
+    if (full) return { ...full, steps: full.steps.map(numbered) };
     const isHeading = l => l.length < 40 && /^\W*(method|instructions|directions|steps|how to)\b/i.test(l);
-    let end = rest.findIndex(l => isHeading(l) || /^(step\s*)?\d+\s*[.):](?!\d)/i.test(l) || l.length > 90);
-    if (end < 0) end = rest.length;
-    if (!end) return null;
-    return { title, servings: '', minutes: 0, ingredients: rest.slice(0, end), steps: rest.slice(end).filter(l => !isHeading(l)), url: url || '' };
+    const isStep = l => /^(step\s*)?\d+\s*[.):](?!\d)/i.test(l);
+    let start = lines.findIndex(l => l.length < 40 && /\bingredients?\b/i.test(l)) + 1;
+    let end = lines.findIndex((l, i) => i >= start && (isHeading(l) || isStep(l) || (start && l.length > 90)));
+    if (end < 0) end = lines.length;
+    if (!start) {
+      // No "Ingredients" heading: look for several amounts ahead of the method.
+      start = lines.findIndex(amount);
+      if (start < 0 || lines.slice(start, end).filter(amount).length < 3) return null;
+      if (start > 1 && /:$/.test(lines[start - 1])) start -= 1;
+    }
+    if (end <= start) return null;
+    return {
+      title, servings: '', minutes: 0, ingredients: lines.slice(start, end),
+      steps: lines.slice(end).filter(l => !isHeading(l)).map(numbered), url: url || ''
+    };
   }
 
   function firstUrl(text) {

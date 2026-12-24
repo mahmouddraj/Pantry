@@ -100,7 +100,7 @@ test('recognises social links without being fooled', () => {
 test('reads a recipe from a caption', () => {
   const p = preview('<meta property="og:description" content="5 likes - cook on 1 May: &quot;Garlic pasta&#xa;Ingredients:&#xa;- 200g pasta&#xa;- 2 garlic&#xa;1. Boil.&#xa;2. Toss. #pasta #yum&quot;." />');
   const r = parseCaption(p.caption, 'u');
-  assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Garlic pasta', ['200g pasta', '2 garlic'], ['1. Boil.', '2. Toss.']]);
+  assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Garlic pasta', ['200g pasta', '2 garlic'], ['Boil.', 'Toss.']]);
   assert.strictEqual(parseCaption('so good #food'), null);
 });
 
@@ -108,4 +108,12 @@ test('reads the right TikTok caption from page data', () => {
   const html = '{"id":"9","desc":"other"},{"id":"7","desc":"Dal \\"easy\\"\\nIngredients"}';
   assert.strictEqual(tiktokCaption(html, '7'), 'Dal "easy"\nIngredients');
   assert.strictEqual(tiktokCaption(html, '8'), '');
+});
+
+test('reads a caption with no Ingredients or Method headings', () => {
+  const r = parseCaption('4 instant noodle cakes\nMONGOLIAN BEEF SAUCE - Mix:\n2 tbsp dark soy sauce\n3 tbsp hoisin sauce\nFOR COOKING:\n500g/ 1 lb beef mince\n\n1. Heat oil.\n2. Add noodles. #noodles');
+  assert.strictEqual(r.title, '');
+  assert.deepStrictEqual(r.ingredients, ['4 instant noodle cakes', 'MONGOLIAN BEEF SAUCE - Mix:', '2 tbsp dark soy sauce', '3 tbsp hoisin sauce', 'FOR COOKING:', '500g/ 1 lb beef mince']);
+  assert.deepStrictEqual(r.steps, ['Heat oil.', 'Add noodles.']);
+  assert.strictEqual(parseCaption('We visited 3 cafes\n2 were great'), null);
 });

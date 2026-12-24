@@ -413,9 +413,9 @@ const app = (() => {
     const box = el('textarea', { rows: 14, value: text || '', placeholder: 'Paste the recipe here, including the "Ingredients" and "Method" headings' });
     show('paste', appBar('Paste recipe', home), box,
       button('Read recipe', () => {
-        const recipe = Recipe.parseText(box.value, '', url);
+        const recipe = Recipe.parseText(box.value, '', url) || Recipe.parseCaption(box.value, url);
         if (recipe) return edit(recipe);
-        alert('I need an "Ingredients" line and a "Method" (or "Instructions") line.');
+        alert('Add an "Ingredients" line and a "Method" line above those parts.');
       }),
       button('Cancel', home, 'text'));
   }
@@ -479,7 +479,7 @@ const app = (() => {
         if (error !== 'cancelled') alert(error || 'No text found. Try a sharper, well-lit photo.');
         return;
       }
-      const recipe = Recipe.parseText(text, '', '');
+      const recipe = Recipe.parseText(text, '', '') || Recipe.parseCaption(text, '');
       if (recipe) {
         edit(recipe);
         alert('Check the scanned text before saving.');
