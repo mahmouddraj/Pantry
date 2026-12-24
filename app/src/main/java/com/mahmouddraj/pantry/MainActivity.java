@@ -103,8 +103,8 @@ public class MainActivity extends Activity {
         });
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF19120D);
-        web.setBackgroundColor(0xFF19120D);
+        root.setBackgroundColor(0xFF2F6B4F);
+        web.setBackgroundColor(0xFFF6F5F1);
         root.addView(web);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets i = insets.getInsets(
