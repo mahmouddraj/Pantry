@@ -421,7 +421,7 @@ const app = (() => {
     else Native.fetch(url);
   }
 
-  function fromCaption(url, caption, image) {
+  function fromCaption(url, caption, image, error) {
     const recipe = Recipe.parseCaption(caption, url);
     if (recipe) {
       review({ ...recipe, image: image || '' });
@@ -431,7 +431,7 @@ const app = (() => {
     paste(url, caption);
     alert(caption
       ? 'No ingredient list found. If the recipe is in this caption, add "Ingredients" and "Method" lines. If not, screenshot the video and share it to Pantry.'
-      : "Couldn't read the caption. Copy it from the app and paste it here, or share a screenshot to Pantry.");
+      : "Couldn't read the caption" + (error ? ' (' + error + ')' : '') + '. Copy it from the app and paste it here, or share a screenshot to Pantry.');
   }
 
   home();
@@ -499,11 +499,11 @@ const app = (() => {
       reason = error || 'No recipe in the page';
       Native.render(url);
     },
-    tiktokReply(url, json) {
+    tiktokReply(url, json, error) {
       if (view !== 'loading' || url !== waiting) return;
       let post = {};
       try { post = JSON.parse(json) || {}; } catch { /* handled as no caption */ }
-      fromCaption(url, post.title || '', /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '');
+      fromCaption(url, post.title || '', /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '', error);
     },
     rendered(url, html) {
       if (view !== 'loading' || url !== waiting) return;

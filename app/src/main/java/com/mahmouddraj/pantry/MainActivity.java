@@ -451,25 +451,43 @@ public class MainActivity extends Activity {
         }
     }
 
-    // TikTok publishes each video's caption through its embed service.
-    private void readTikTok(String address) {
-        try {
-            URL url = new URL(address.replaceFirst("^http:", "https:"));
+    // Short share links redirect to the video. Stop there, without loading the page itself.
+    private static String videoAddress(String address) throws IOException {
+        URL url = new URL(address.replaceFirst("^http:", "https:"));
+        for (int hop = 0; hop < 5; hop++) {
+            if (url.getPath().contains("/video/") || url.getPath().contains("/photo/")) break;
+            String host = url.getHost();
+            if (!url.getProtocol().equals("https") || !(host.equals("tiktok.com") || host.endsWith(".tiktok.com"))) {
+                throw new IOException("The link led away from TikTok");
+            }
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
+            c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(15000);
             c.setReadTimeout(15000);
-            String full;
+            c.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36");
             try {
-                c.getResponseCode();
-                // Short share links redirect to the video's full address.
-                full = c.getURL().toString().split("\\?")[0];
+                int code = c.getResponseCode();
+                String next = c.getHeaderField("Location");
+                if (code < 300 || code > 399 || next == null) {
+                    throw new IOException("The short link answered " + code + " without a video address");
+                }
+                url = new URL(url, next);
             } finally {
                 c.disconnect();
             }
+        }
+        return "https://" + url.getHost() + url.getPath().replace("/photo/", "/video/");
+    }
+
+    // TikTok publishes each video's caption through its embed service.
+    private void readTikTok(String address) {
+        try {
+            String video = videoAddress(address);
             call("app.tiktokReply", address,
-                    download("https://www.tiktok.com/oembed?url=" + Uri.encode(full), "application/json"));
+                    download("https://www.tiktok.com/oembed?url=" + Uri.encode(video), "application/json"), null);
         } catch (Exception e) {
-            call("app.tiktokReply", address, null);
+            call("app.tiktokReply", address, null, String.valueOf(e.getMessage()));
         }
     }
 
