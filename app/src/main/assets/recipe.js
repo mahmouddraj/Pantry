@@ -260,8 +260,67 @@
     return meta ? decode(meta[1]) : '';
   }
 
+  // Puts each ingredient of a run-together list on its own line. An amount starts
+  // a new one, unless it is in brackets or continues the words before it.
+  function splitAmounts(text) {
+    const AMOUNT = /^(\d+\s\d\/\d|\d+\/\d+|\d+(\.\d+)?|[¼½¾⅓⅔⅛])(?![\d.\/])/;
+    let out = '';
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '(') depth++;
+      if (c === ')') depth = Math.max(0, depth - 1);
+      if (!depth && i && text[i - 1] === ' ') {
+        const amount = AMOUNT.exec(text.slice(i));
+        if (amount && !/(\/|[-–+]|\b(aka|or|to|x|and|about|approx\.?|of|into|for))\s*$/i.test(out)) {
+          out = out.trimEnd() + '\n' + amount[0];
+          i += amount[0].length - 1;
+          continue;
+        }
+      }
+      out += c;
+    }
+    return out;
+  }
+
+  // TikTok's web page runs the whole caption into one line.
+  function parseRunOn(caption, url) {
+    const text = String(caption).replace(/#[\p{L}\p{N}_]+/gu, '').trim();
+    const first = /(?:^|\s)1[.)]\s+(?=\p{Lu})/u.exec(text);
+    if (!first) return null;
+    // A wider gap usually separates the introduction from the ingredients.
+    const parts = text.slice(0, first.index).trim().split(/\s{2,}/);
+    const list = parts.pop() || '';
+    const headed = list.replace(/(?<!,)\s+((?:\p{Lu}{2,}\s+)*\p{Lu}{2,}(?:\s+-\s+\w+)?:)\s*/gu, '\n$1\n')
+      .replace(/^.*\bingredients\b\s*:?/i, '');
+    const ingredients = splitAmounts(headed).split('\n').map(s => s.trim()).filter(Boolean);
+    if (ingredients.filter(l => /^[\d¼½¾⅓⅔⅛]/.test(l)).length < 3) return null;
+
+    let rest = text.slice(first.index).trim();
+    const steps = [];
+    for (let n = 2; ; n++) {
+      const next = new RegExp('\\s' + n + '[.)]\\s+(?=\\p{Lu})', 'u').exec(rest);
+      steps.push(next ? rest.slice(0, next.index) : rest);
+      if (!next) break;
+      rest = rest.slice(next.index).trim();
+    }
+
+    // The dish name is usually the last run of capitals before the ingredients.
+    const names = parts.join(' ').match(/(?:\p{Lu}[\p{Lu}'’-]+\s+){2,}\p{Lu}[\p{Lu}'’-]+(?:\s+with\s+[\p{L} ]+)?/gu);
+    const title = names ? names.pop().trim().replace(/\p{Lu}[\p{Lu}'’]+/gu, w => w[0] + w.slice(1).toLowerCase()) : '';
+    return {
+      title, servings: '', minutes: 0, ingredients,
+      steps: steps.flatMap(s => s.split(/\s{2,}/)).map(s => s.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean),
+      url: url || ''
+    };
+  }
+
   // Captions are looser than web pages, and often have no "Method" heading.
   function parseCaption(caption, url) {
+    if (String(caption || '').length > 200 && !/[\r\n\u2028\u2029]/.test(caption)) {
+      const runOn = parseRunOn(caption, url);
+      if (runOn) return runOn;
+    }
     const lines = String(caption || '').split(/\r\n?|\n|\u2028|\u2029|<br\s*\/?>/i)
       .map(s => s.replace(/(?:#[\p{L}\p{N}_]+\s*)+$/u, '').replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, ''))
       .filter(Boolean);

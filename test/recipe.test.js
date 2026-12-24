@@ -122,3 +122,15 @@ test('splits captions on any kind of line break', () => {
   const r = parseCaption('Dal\u2028Ingredients\r1 cup lentils<br>Method\u2029Simmer.');
   assert.deepStrictEqual([r.ingredients, r.steps], [['1 cup lentils'], ['Simmer.']]);
 });
+
+test('rebuilds a real TikTok caption that arrives as one line', () => {
+  const r = parseCaption("🌟NEW!🌟 This One-pan Mongolian Beef just landed on my website! The noodles get cooked in the same pan as everything else rather than boiling or soaking them separately, so it makes this an extra fast dinner with the bonus of less washing up - win! It tastes like your favourite Mongolian Lamb, except we’re using it for noodles. And heres’ a good amount of broccoli too so it’s a complete meal in one pan. See recipe below! - N x ❤️ ONE PAN MONGOLIAN BEEF NOODLES with broccoli   4 instant noodle cakes^ (aka 2 minute noodles, instant ramen noodles), UNCOOKED MONGOLIAN BEEF SAUCE - Mix: 2 tbsp dark soy sauce* 3 tbsp hoisin sauce 2 tbsp mirin** 1/4 tsp Chinese Five Spice Powder 2 tsp sesame oil FOR COOKING: 2 tbsp oil – anything plain flavoured (eg canola, vegetable, peanut) 2 garlic cloves, finely minced 1 onion, halved then sliced 500g/ 1 lb beef mince (ground beef) 5 cups broccoli florets, cut small 2 1/4 cups water   1. Heat oil in a large deep pan over high heat (30cm/12”, or use a large pot). Cook onion and garlic 30 seconds. Add beef and cook, breaking it up as you go, until you no longer see raw beef. Add sauce and stir well until all the beef is coated. Add broccoli and stir just to coat in the sauce. 2. Add water, stir, and let it come up to a simmer. Break noodle cakes in half along the direction of the noodles then squidge into the sauce and beef. Leave 30 seconds, then turn. Leave another 30 seconds then start untangling the noodles, and continue tossing until all the noodles are soft. #noodles");
+  assert.strictEqual(r.title, 'One Pan Mongolian Beef Noodles with broccoli');
+  assert.deepStrictEqual(r.ingredients, [
+    '4 instant noodle cakes^ (aka 2 minute noodles, instant ramen noodles), UNCOOKED', 'MONGOLIAN BEEF SAUCE - Mix:',
+    '2 tbsp dark soy sauce*', '3 tbsp hoisin sauce', '2 tbsp mirin**', '1/4 tsp Chinese Five Spice Powder', '2 tsp sesame oil',
+    'FOR COOKING:', '2 tbsp oil – anything plain flavoured (eg canola, vegetable, peanut)', '2 garlic cloves, finely minced',
+    '1 onion, halved then sliced', '500g/ 1 lb beef mince (ground beef)', '5 cups broccoli florets, cut small', '2 1/4 cups water']);
+  assert.strictEqual(r.steps.length, 2);
+  assert.ok(r.steps[0].startsWith('Heat oil') && r.steps[1].startsWith('Add water'));
+});
