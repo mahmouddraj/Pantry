@@ -27,6 +27,9 @@ const app = (() => {
 
   const filters = { course: '', cuisine: '', type: '' };
   let query = '';
+  let quickOnly = false;
+  let favouritesOnly = false;
+  let onPhoto = null;
 
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
@@ -40,6 +43,8 @@ const app = (() => {
     back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
     add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
     more: 'M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z',
+    heart: 'M12 21.4l-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.6z',
+    heartOutline: 'M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.5 11.5L12 21.4l1.5-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6h-.2C7.1 14.2 4 11.4 4 8.5 4 6.5 5.500 5 7.5 5c1.5 0 3 1 3.6 2.400h1.900C13.500 6 15 5 16.500 5c2 0 3.500 1.500 3.500 3.500 0 2.900-3.100 5.700-7.900 10.100z',
     filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
     edit: 'M3 17.2V21h3.8L17.8 10 14 6.2 3 17.2zM20.7 7a1 1 0 000-1.4l-2.3-2.3a1 1 0 00-1.4 0l-1.8 1.8L19 8.9z',
     share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
@@ -77,7 +82,8 @@ const app = (() => {
   function persist(next) {
     const now = Date.now();
     const before = new Set(recipes);
-    const live = next.map(r => (before.has(r) ? r : { ...r, updatedAt: now }));
+    const known = new Set(recipes.map(r => r.id));
+    const live = next.map(r => (before.has(r) ? r : { ...r, updatedAt: now, ...(!known.has(r.id) && { created: r.created || now }) }));
     const ids = new Set(live.map(r => r.id));
     const dead = [
       ...tombstones.filter(t => !ids.has(t.id)),
@@ -118,6 +124,8 @@ const app = (() => {
 
   const synced = () => {
     conflicts = 0;
+    const photos = recipes.map(r => r.photo).filter(Boolean);
+    if (photos.length) Native.syncPhotos(setting('repo'), setting('token'), JSON.stringify(photos));
     syncDone('Synced at ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }));
   };
 
@@ -178,6 +186,8 @@ const app = (() => {
     textContent: label, onclick, className: selected ? 'chip selected' : 'chip', ariaPressed: String(selected)
   });
 
+  const sortKey = () => (Recipe.SORTS[setting('sort')] ? setting('sort') : 'name');
+
   function filterSheet(tagged, draw) {
     const body = el('div');
     const fill = () => body.replaceChildren(...[['type', 'Type'], ['cuisine', 'Cuisine']].map(([key, label]) => {
@@ -188,7 +198,11 @@ const app = (() => {
           : el('p', { className: 'meta', textContent: 'Nothing tagged yet.' }));
     }));
     fill();
-    const sheet = el('div', { className: 'sheet' }, el('h2', { textContent: 'Filter' }), body,
+    const order = el('div', { className: 'chips' });
+    const drawOrder = () => order.replaceChildren(...Object.entries(Recipe.SORTS).map(([key, [label]]) =>
+      chip(label, sortKey() === key, () => { Native.setSetting('sort', key); drawOrder(); draw(); })));
+    drawOrder();
+    const sheet = el('div', { className: 'sheet' }, el('h2', { textContent: 'Sort and filter' }), el('h3', { textContent: 'Sort by' }), order, body,
       button('Show recipes', closeSheet),
       button('Clear filters', () => { filters.type = filters.cuisine = ''; fill(); draw(); }, 'text'));
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
@@ -205,19 +219,24 @@ const app = (() => {
       const q = query.toLowerCase();
       for (const key of ['type', 'cuisine']) if (!tagged.some(([, t]) => t[key] === filters[key])) filters[key] = '';
       courses.replaceChildren(
-        chip('All', !filters.course, () => { filters.course = ''; draw(); }),
-        ...Recipe.COURSE_NAMES.map(c => chip(PLURALS[c], filters.course === c, () => { filters.course = c; draw(); })));
+        chip('All', !filters.course && !favouritesOnly && !quickOnly, () => {
+          filters.course = ''; favouritesOnly = quickOnly = false; draw();
+        }),
+        chip('♥ Favourites', favouritesOnly, () => { favouritesOnly = !favouritesOnly; draw(); }),
+        chip('Quick', quickOnly, () => { quickOnly = !quickOnly; draw(); }),
+        ...Recipe.COURSE_NAMES.map(c => chip(PLURALS[c], filters.course === c, () => { filters.course = filters.course === c ? '' : c; draw(); })));
       active.replaceChildren(...['type', 'cuisine'].filter(k => filters[k])
         .map(k => chip(filters[k] + '  ✕', true, () => { filters[k] = ''; draw(); })));
       const found = tagged
         .filter(([, t]) => Object.keys(filters).every(k => !filters[k] || t[k] === filters[k]))
         .filter(([r]) => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
-        .sort(([a], [b]) => a.title.localeCompare(b.title));
+        .filter(([r]) => (!favouritesOnly || r.favourite) && (!quickOnly || Recipe.quick(r)))
+        .sort(([a], [b]) => Recipe.SORTS[sortKey()][1](a, b));
       results.replaceChildren(...found.map(([r, t]) => el('button', { className: 'card', onclick: () => detail(r) },
         el('div', { className: 'thumb' }, el('span', { textContent: (r.title[0] || '?').toUpperCase() }),
-          r.image && picture(r.image)),
+          photoOf(r) && picture(photoOf(r))),
         el('div', { className: 'title', textContent: r.title }),
-        el('div', { className: 'meta', textContent: [r.rating && '★ ' + r.rating, r.minutes && duration(r.minutes), t.type].filter(Boolean).join(' · ') }))));
+        el('div', { className: 'meta', textContent: [r.favourite && '♥', r.rating && '★ ' + r.rating, r.minutes && duration(r.minutes), t.type].filter(Boolean).join(' · ') }))));
       if (!found.length) results.append(el('p', { className: 'meta empty', textContent: recipes.length ? 'No recipes match.' : 'No recipes yet. Tap Add recipe to start.' }));
     }
     search.oninput = draw;
@@ -241,6 +260,9 @@ const app = (() => {
   }
 
   const section = (title, ...nodes) => el('section', { className: 'panel' }, el('h3', { textContent: title }), ...nodes);
+  // Own photos come from the phone; web photos are saved there the first time.
+  const photoOf = r => r.photo ? 'https://pantry.invalid/photo/' + r.photo
+    : r.image ? 'https://pantry.invalid/web?u=' + encodeURIComponent(r.image) : '';
   const picture = (src, className) => el('img', { src, className, alt: '', onerror() { this.remove(); } });
   const duration = m => [m >= 60 && Math.floor(m / 60) + ' hr', m % 60 && (m % 60) + ' min'].filter(Boolean).join(' ');
 
@@ -297,6 +319,18 @@ const app = (() => {
       }, 'tonal'));
   }
 
+  function heart(r) {
+    const make = () => iconButton(current(r).favourite ? 'heart' : 'heartOutline', 'Favourite', event => {
+      if (update(current(r), { favourite: !current(r).favourite })) event.currentTarget.replaceWith(make());
+    }, 'icon tonal');
+    return make();
+  }
+
+  const timerButtons = step => Recipe.timers(step).map(t => el('button', {
+    className: 'chip timer', textContent: '⏱ ' + t.label,
+    onclick: event => { event.stopPropagation(); Native.timer(t.seconds, 'Pantry: ' + t.label); }
+  }));
+
   function detail(r) {
     const ticked = new Set();
     const base = parseInt(r.servings, 10) || 0;
@@ -331,7 +365,7 @@ const app = (() => {
         button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
       Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
         ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
-          el('b', { textContent: i + 1 }), el('p', { textContent: s })))),
+          el('b', { textContent: i + 1 }), el('div', {}, el('p', { textContent: s }), ...timerButtons(s))))),
       Notes: el('div', {}, lastMade(r), comments(r),
         r.nutrition?.length && el('section', { className: 'panel' }, el('h3', { textContent: 'Nutrition per serving' }),
           el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => [el('dt', { textContent: label }), el('dd', { textContent: amount })]))),
@@ -347,11 +381,12 @@ const app = (() => {
     };
 
     show('detail',
-      el('div', { className: r.image ? 'hero photo' : 'hero' },
-        r.image && picture(r.image),
+      el('div', { className: photoOf(r) ? 'hero photo' : 'hero' },
+        photoOf(r) && picture(photoOf(r)),
         el('div', { className: 'bar' },
           iconButton('back', 'Back', home, 'icon tonal'),
           el('span', { className: 'space' }),
+          heart(r),
           iconButton('share', 'Share', () => Native.share(shareText(r)), 'icon tonal'),
           iconButton('edit', 'Edit', () => edit(current(r)), 'icon tonal'))),
       el('h2', { textContent: r.title }),
@@ -398,7 +433,21 @@ const app = (() => {
       drawCourses();
     })));
     drawCourses();
+    let photo = old.photo || '';
+    const preview = el('div', { className: 'photo-field' });
+    const drawPhoto = () => {
+      const src = photoOf({ photo, image: inputs.image?.value.trim() ?? old.image });
+      preview.replaceChildren(...[
+        src && picture(src, 'preview'),
+        button('Take a photo', () => Native.recipeCamera(), 'tonal'),
+        button('Choose a photo', () => Native.recipePhoto(), 'tonal'),
+        photo && button('Remove my photo', () => { photo = ''; drawPhoto(); }, 'text')
+      ].filter(Boolean));
+    };
+    onPhoto = name => { photo = name; drawPhoto(); };
+    drawPhoto();
     const form = [
+      preview,
       add('title', 'Name', old.title),
       add('description', 'Description', old.description, null, 3),
       coursePicker,
@@ -424,6 +473,7 @@ const app = (() => {
           title: text('title'),
           description: text('description'),
           image: text('image'),
+          photo,
           servings: text('servings'),
           prep: number('prep'),
           cook: number('cook'),
@@ -435,6 +485,8 @@ const app = (() => {
         // Store a tag only when it was changed, so automatic ones can still improve.
         for (const key of ['type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
         if (course !== tags.course) next.course = course;
+        const twin = !saved && Recipe.duplicate(next, recipes);
+        if (twin && !confirm('You already have "' + twin.title + '". Save another copy?')) return;
         if (persist([...recipes.filter(x => x.id !== next.id), next])) detail(next);
       }),
       button('Cancel', cancel, 'text'));
@@ -513,6 +565,14 @@ const app = (() => {
       alert('Add an "Ingredients" line and a "Method" line above those parts, then tap Read recipe.');
     },
     shared: importLink,
+    photoAdded(name, error) {
+      if (error) { if (error !== 'cancelled') alert(error); return; }
+      if (view === 'edit') onPhoto?.(name);
+    },
+    photosSynced(downloaded, error) {
+      if (error) syncStatus("Recipes synced, but not all photos: " + error);
+      if (downloaded !== '0' && view === 'list' && !document.querySelector('.scrim')) home();
+    },
     updateStatus(message, available) {
       log('update: ' + message);
       const note = document.getElementById('update');

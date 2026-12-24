@@ -264,12 +264,46 @@
     };
   }
 
+  // Finds cooking times in a method step, so each can start a timer.
+  function timers(step) {
+    const amount = '(\\d+\\s\\d\\/\\d|\\d+\\/\\d+|\\d+(?:\\.\\d+)?\\s?[¼½¾]?|[¼½¾])';
+    const pattern = new RegExp(amount + '(?:\\s*(?:-|–|to)\\s*' + amount + ')?\\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b(?:\\s*(?:and\\s+)?(\\d+)\\s*(?:minutes?|mins?)\\b)?', 'gi');
+    const found = [];
+    for (const [, low, , unit, extra] of String(step).matchAll(pattern)) {
+      const size = /^h/i.test(unit) ? 3600 : /^m/i.test(unit) ? 60 : 1;
+      // For a range such as 10-12 minutes, ring at the start so you can check.
+      const seconds = Math.round(value(low) * size + (size === 3600 && extra ? extra * 60 : 0));
+      if (seconds >= 5 && seconds <= 86400 && !found.some(t => t.seconds === seconds)) {
+        const label = [seconds >= 3600 && Math.floor(seconds / 3600) + ' hr', seconds % 3600 >= 60 && Math.floor(seconds % 3600 / 60) + ' min',
+          seconds % 60 && seconds % 60 + ' sec'].filter(Boolean).join(' ');
+        found.push({ seconds, label });
+      }
+    }
+    return found;
+  }
+
+  const simple = title => String(title).toLowerCase().replace(/\b(recipe|the|a)\b/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+
+  // A saved recipe that looks like this one: same page, or the same name.
+  function duplicate(recipe, saved) {
+    return saved.find(r => r.id !== recipe.id &&
+      ((recipe.url && r.url === recipe.url) || (simple(recipe.title) && simple(r.title) === simple(recipe.title))));
+  }
+
+  const SORTS = {
+    name: ['Name', (a, b) => a.title.localeCompare(b.title)],
+    added: ['Recently added', (a, b) => (b.created || 0) - (a.created || 0) || a.title.localeCompare(b.title)],
+    rating: ['Top rated', (a, b) => (b.rating || 0) - (a.rating || 0) || a.title.localeCompare(b.title)],
+    lately: ['Not made lately', (a, b) => String(a.lastMade || '').localeCompare(String(b.lastMade || '')) || a.title.localeCompare(b.title)]
+  };
+  const quick = r => r.minutes > 0 && r.minutes <= 30;
+
   function firstUrl(text) {
     const m = /https?:\/\/[^\s"<>]+/i.exec(text || '');
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES };
+  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

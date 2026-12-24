@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, parseText, firstUrl, scale, classify, parseCaption } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl, scale, classify, parseCaption, timers, duplicate, SORTS, quick } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -109,4 +109,21 @@ test('keeps to five courses', () => {
   assert.strictEqual(classify({ title: 'x', course: 'Soup' }).course, 'Main');
   assert.strictEqual(classify({ title: 'Greek salad' }).course, 'Side');
   assert.strictEqual(classify({ title: 'Lamb roast', ingredients: ['lamb'] }).course, 'Main');
+});
+
+test('finds timers in a step', () => {
+  assert.deepStrictEqual(timers('Simmer 10-12 minutes, then bake 1 hour 30 minutes.').map(t => t.label), ['10 min', '1 hr 30 min']);
+  assert.deepStrictEqual(timers('Beat 1 1/2 min, rest 30 seconds, chill 1½ hours').map(t => t.seconds), [90, 30, 5400]);
+  assert.deepStrictEqual(timers('Heat to 180C and add 2 eggs'), []);
+});
+
+test('spots duplicates and sorts', () => {
+  const saved = [{ id: '1', title: 'Pavlova Recipe', url: 'u' }];
+  assert.ok(duplicate({ title: 'pavlova!' }, saved));
+  assert.ok(duplicate({ title: 'Other', url: 'u' }, saved));
+  assert.ok(!duplicate({ id: '1', title: 'Pavlova' }, saved));
+  assert.ok(!duplicate({ title: 'Dal' }, saved));
+  const list = [{ title: 'a', lastMade: '2026-01-01' }, { title: 'b' }];
+  assert.deepStrictEqual(list.sort(SORTS.lately[1]).map(r => r.title), ['b', 'a']);
+  assert.ok(quick({ minutes: 30 }) && !quick({ minutes: 0 }) && !quick({ minutes: 45 }));
 });

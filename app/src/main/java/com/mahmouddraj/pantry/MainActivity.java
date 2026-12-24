@@ -7,6 +7,8 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
+import android.provider.AlarmClock;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
@@ -17,6 +19,7 @@ import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -36,6 +39,16 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
+import java.io.FileInputStream;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -54,6 +67,11 @@ public class MainActivity extends Activity {
     private static final int PHOTO = 3;
     private static final int FILES = 4;
     private static final int MAX_PAGES = 10;
+    private static final int RECIPE_CAMERA = 5;
+    private static final int RECIPE_PICK = 6;
+    private static final int PHOTO_SIZE = 1280;
+    private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
+    private final AtomicBoolean syncingPhotos = new AtomicBoolean();
     private static final int MAX_BYTES = 20 * 1024 * 1024;
     private static final String LATEST =
             "https://api.github.com/repos/mahmouddraj/Pantry/releases/latest";
@@ -92,6 +110,13 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 }
                 return true;
+            }
+
+            // The page asks for photos by a made-up address, answered from the phone.
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                return "pantry.invalid".equals(uri.getHost()) ? photoResponse(uri) : null;
             }
 
             @Override
@@ -455,6 +480,153 @@ public class MainActivity extends Activity {
         }
     }
 
+    private File photoFile(String folder, String name) {
+        File directory = new File(getFilesDir(), folder);
+        directory.mkdirs();
+        return new File(directory, name);
+    }
+
+    // Shrinks a picture to a sensible size. The decoder also turns it the right way up.
+    private static void savePhoto(ImageDecoder.Source source, File target) throws IOException {
+        Bitmap bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, s) -> {
+            int longest = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+            if (longest > PHOTO_SIZE) {
+                decoder.setTargetSize(info.getSize().getWidth() * PHOTO_SIZE / longest,
+                        info.getSize().getHeight() * PHOTO_SIZE / longest);
+            }
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+        });
+        AtomicFile file = new AtomicFile(target);
+        FileOutputStream out = file.startWrite();
+        if (bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)) file.finishWrite(out);
+        else file.failWrite(out);
+        bitmap.recycle();
+    }
+
+    private WebResourceResponse photoResponse(Uri uri) {
+        try {
+            File file;
+            if ("/web".equals(uri.getPath())) {
+                String address = uri.getQueryParameter("u");
+                file = photoFile("webphotos", UUID.nameUUIDFromBytes(address.getBytes(StandardCharsets.UTF_8)) + ".jpg");
+                if (!file.exists()) {
+                    URL url = new URL(address);
+                    if (!url.getProtocol().equals("https")) throw new IOException("Not secure");
+                    HttpURLConnection c = (HttpURLConnection) url.openConnection();
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(20000);
+                    try (InputStream in = c.getInputStream()) {
+                        savePhoto(ImageDecoder.createSource(ByteBuffer.wrap(readAll(in))), file);
+                    } finally {
+                        c.disconnect();
+                    }
+                }
+            } else {
+                String name = uri.getLastPathSegment();
+                if (name == null || !name.matches(PHOTO_NAME)) throw new IOException("Bad name");
+                file = photoFile("photos", name);
+            }
+            return new WebResourceResponse("image/jpeg", null, new FileInputStream(file));
+        } catch (Exception | OutOfMemoryError e) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not found",
+                    Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    private void addPhoto(Uri from, Uri temporary) {
+        new Thread(() -> {
+            String name = UUID.randomUUID() + ".jpg";
+            try {
+                savePhoto(ImageDecoder.createSource(getContentResolver(), from), photoFile("photos", name));
+                call("app.photoAdded", name, null);
+            } catch (Exception | OutOfMemoryError e) {
+                call("app.photoAdded", null, "Couldn't use that photo: " + e.getMessage());
+            } finally {
+                if (temporary != null) getContentResolver().delete(temporary, null, null);
+            }
+        }).start();
+    }
+
+    // Uploads photos the repo lacks and downloads ones this phone lacks.
+    private void syncPhotos(String repo, String token, String json) {
+        if (!syncingPhotos.compareAndSet(false, true)) return;
+        int downloaded = 0;
+        String problem = null;
+        try {
+            checkName(repo);
+            Set<String> remote = new HashSet<>();
+            HttpURLConnection c = github(repo + "/contents/photos", token, "application/vnd.github+json");
+            int code = c.getResponseCode();
+            if (code != 404) {
+                expect(code, 200);
+                try (InputStream in = c.getInputStream()) {
+                    JSONArray list = new JSONArray(new String(readAll(in), StandardCharsets.UTF_8));
+                    for (int i = 0; i < list.length(); i++) remote.add(list.getJSONObject(i).getString("name"));
+                }
+            }
+            JSONArray names = new JSONArray(json);
+            for (int i = 0; i < names.length(); i++) {
+                String name = names.getString(i);
+                if (!name.matches(PHOTO_NAME)) continue;
+                File file = photoFile("photos", name);
+                String path = repo + "/contents/photos/" + name;
+                try {
+                    if (file.exists() && !remote.contains(name)) {
+                        JSONObject body = new JSONObject()
+                                .put("message", "Add a recipe photo")
+                                .put("content", Base64.getEncoder().encodeToString(Files.readAllBytes(file.toPath())));
+                        HttpURLConnection put = github(path, token, "application/vnd.github+json");
+                        put.setRequestMethod("PUT");
+                        put.setDoOutput(true);
+                        try (OutputStream out = put.getOutputStream()) {
+                            out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                        }
+                        int result = put.getResponseCode();
+                        if (result != 200) expect(result, 201);
+                    } else if (!file.exists() && remote.contains(name)) {
+                        HttpURLConnection get = github(path, token, "application/vnd.github.raw+json");
+                        expect(get.getResponseCode(), 200);
+                        try (InputStream in = get.getInputStream()) {
+                            byte[] data = readAll(in);
+                            AtomicFile target = new AtomicFile(file);
+                            FileOutputStream out = target.startWrite();
+                            out.write(data);
+                            target.finishWrite(out);
+                        }
+                        downloaded++;
+                    }
+                } catch (IOException e) {
+                    problem = e.getMessage();
+                }
+            }
+        } catch (Exception e) {
+            problem = String.valueOf(e.getMessage());
+        } finally {
+            syncingPhotos.set(false);
+        }
+        call("app.photosSynced", String.valueOf(downloaded), problem);
+    }
+
+    private void openCamera(int request) {
+        runOnUiThread(() -> {
+            try {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, "pantry-" + System.currentTimeMillis() + ".jpg");
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                        .putExtra(MediaStore.EXTRA_OUTPUT, photo)
+                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                camera.setClipData(ClipData.newRawUri("photo", photo));
+                startActivityForResult(camera, request);
+            } catch (Exception e) {
+                String problem = "Couldn't open the camera: " + e.getMessage();
+                if (request == PHOTO) scanned(null, problem);
+                else call("app.photoAdded", null, problem);
+            }
+        });
+    }
+
     private AtomicFile store() {
         return new AtomicFile(new File(getFilesDir(), "recipes.json"));
     }
@@ -566,21 +738,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void takePhoto() {
-            runOnUiThread(() -> {
-                try {
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.Images.Media.DISPLAY_NAME, "pantry-scan-" + System.currentTimeMillis() + ".jpg");
-                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-                    photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-                    Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                            .putExtra(MediaStore.EXTRA_OUTPUT, photo)
-                            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                    camera.setClipData(ClipData.newRawUri("photo", photo));
-                    startActivityForResult(camera, PHOTO);
-                } catch (Exception e) {
-                    scanned(null, "Couldn't open the camera: " + e.getMessage());
-                }
-            });
+            openCamera(PHOTO);
         }
 
         @JavascriptInterface
@@ -615,6 +773,38 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void syncPhotos(String repo, String token, String names) {
+            new Thread(() -> MainActivity.this.syncPhotos(repo, token, names)).start();
+        }
+
+        @JavascriptInterface
+        public void timer(int seconds, String label) {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(AlarmClock.ACTION_SET_TIMER)
+                            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                            .putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+                    toast("Timer started");
+                } catch (Exception e) {
+                    toast("No clock app could start a timer");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void recipePhoto() {
+            runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*"), RECIPE_PICK));
+        }
+
+        @JavascriptInterface
+        public void recipeCamera() {
+            openCamera(RECIPE_CAMERA);
+        }
+
+        @JavascriptInterface
         public void exportBackup(String json) {
             runOnUiThread(() -> {
                 pendingExport = json;
@@ -635,6 +825,18 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == RECIPE_CAMERA) {
+            Uri taken = photo;
+            photo = null;
+            if (taken == null) return;
+            if (result == RESULT_OK) addPhoto(taken, taken);
+            else getContentResolver().delete(taken, null, null);
+            return;
+        }
+        if (request == RECIPE_PICK) {
+            if (result == RESULT_OK && data != null && data.getData() != null) addPhoto(data.getData(), null);
+            return;
+        }
         if (request == PHOTO) {
             Uri taken = photo;
             photo = null;

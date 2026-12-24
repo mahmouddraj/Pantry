@@ -90,3 +90,7 @@ dd { margin: 0; }
 header { margin: 0 -16px 12px; padding: 0 8px; background: var(--primary); color: #fff; }
 .card, .panel, .stats { box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
 .hero:not(.photo) { background: var(--primary); }
+.preview { display: block; width: 100%; height: 200px; object-fit: cover; border-radius: 16px; }
+.photo-field { margin-bottom: 12px; }
+.timer { margin: 8px 8px 0 0; color: var(--primary); }
+.bar .icon { margin: 0; }
