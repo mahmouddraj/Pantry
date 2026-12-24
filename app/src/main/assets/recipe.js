@@ -232,12 +232,48 @@
     };
   }
 
+  function social(url) {
+    const m = /^https?:\/\/(?:[\w-]+\.)*(instagram\.com|tiktok\.com)(?=[\/?#]|$)/i.exec(url || '');
+    return m ? m[1].split('.')[0].toLowerCase() : '';
+  }
+
+  // Instagram puts the caption in the page's preview tags.
+  function preview(html) {
+    const meta = name => {
+      const tag = new RegExp('<meta[^>]+property=["\']og:' + name + '["\'][^>]*>', 'i').exec(html);
+      const content = tag && /content=(?:"([^"]*)"|'([^']*)')/i.exec(tag[0]);
+      return content ? decode(content[1] ?? content[2]) : '';
+    };
+    const description = meta('description');
+    const quoted = /:\s*["“]([\s\S]*)["”]\.?\s*$/.exec(description);
+    return { caption: quoted ? quoted[1] : '', image: picture(meta('image')) };
+  }
+
+  // Captions are looser than web pages, and often have no "Method" heading.
+  function parseCaption(caption, url) {
+    const lines = String(caption || '').split('\n')
+      .map(s => s.replace(/(?:#[\p{L}\p{N}_]+\s*)+$/u, '').replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, ''))
+      .filter(Boolean);
+    if (!lines.length) return null;
+    const title = lines[0].length > 80 ? lines[0].slice(0, 77) + '…' : lines[0];
+    const full = parseText(lines.join('\n'), title, url);
+    if (full) return full;
+    const start = lines.findIndex(l => l.length < 40 && /\bingredients?\b/i.test(l));
+    if (start < 0) return null;
+    const rest = lines.slice(start + 1);
+    const isHeading = l => l.length < 40 && /^\W*(method|instructions|directions|steps|how to)\b/i.test(l);
+    let end = rest.findIndex(l => isHeading(l) || /^(step\s*)?\d+\s*[.):](?!\d)/i.test(l) || l.length > 90);
+    if (end < 0) end = rest.length;
+    if (!end) return null;
+    return { title, servings: '', minutes: 0, ingredients: rest.slice(0, end), steps: rest.slice(end).filter(l => !isHeading(l)), url: url || '' };
+  }
+
   function firstUrl(text) {
     const m = /https?:\/\/[^\s"<>]+/i.exec(text || '');
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify };
+  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, social, preview, parseCaption };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

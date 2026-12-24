@@ -278,7 +278,13 @@ public class MainActivity extends Activity {
     }
 
     private void readShare(Intent intent) {
-        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        Uri file = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        String type = String.valueOf(intent.getType());
+        if (file != null && (type.startsWith("image/") || type.equals("application/pdf"))) {
+            // Only content shared by another app, never a path into our own files.
+            if ("content".equals(file.getScheme())) recognise(java.util.Collections.singletonList(file), null);
+        } else {
             pendingShare = intent.getStringExtra(Intent.EXTRA_TEXT);
         }
     }
@@ -445,6 +451,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    // TikTok publishes each video's caption through its embed service.
+    private void readTikTok(String address) {
+        try {
+            URL url = new URL(address.replaceFirst("^http:", "https:"));
+            HttpURLConnection c = (HttpURLConnection) url.openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(15000);
+            String full;
+            try {
+                c.getResponseCode();
+                // Short share links redirect to the video's full address.
+                full = c.getURL().toString().split("\\?")[0];
+            } finally {
+                c.disconnect();
+            }
+            call("app.tiktokReply", address,
+                    download("https://www.tiktok.com/oembed?url=" + Uri.encode(full), "application/json"));
+        } catch (Exception e) {
+            call("app.tiktokReply", address, null);
+        }
+    }
+
     private AtomicFile store() {
         return new AtomicFile(new File(getFilesDir(), "recipes.json"));
     }
@@ -580,6 +608,11 @@ public class MainActivity extends Activity {
                     .setType("*/*")
                     .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "application/pdf"})
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILES));
+        }
+
+        @JavascriptInterface
+        public void tiktok(String url) {
+            new Thread(() -> readTikTok(url)).start();
         }
 
         @JavascriptInterface

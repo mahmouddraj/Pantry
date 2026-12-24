@@ -415,7 +415,23 @@ const app = (() => {
     if (!url) return alert("That doesn't look like a link.");
     waiting = url;
     show('loading', appBar('Importing', home), el('div', { className: 'progress' }), el('p', { textContent: 'Fetching the recipe…' }));
-    Native.fetch(url);
+    const site = Recipe.social(url);
+    if (site === 'tiktok') Native.tiktok(url);
+    else if (site === 'instagram') Native.render(url);
+    else Native.fetch(url);
+  }
+
+  function fromCaption(url, caption, image) {
+    const recipe = Recipe.parseCaption(caption, url);
+    if (recipe) {
+      review({ ...recipe, image: image || '' });
+      alert('Check this against the video before saving.');
+      return;
+    }
+    paste(url, caption);
+    alert(caption
+      ? 'No ingredient list found. If the recipe is in this caption, add "Ingredients" and "Method" lines. If not, screenshot the video and share it to Pantry.'
+      : "Couldn't read the caption. Copy it from the app and paste it here, or share a screenshot to Pantry.");
   }
 
   home();
@@ -444,7 +460,7 @@ const app = (() => {
       synced();
     },
     scanned(text, error) {
-      if (!(view === 'list' || (view === 'loading' && waiting === 'scan'))) return;
+      if (!(view === 'list' || view === 'detail' || (view === 'loading' && waiting === 'scan'))) return;
       if (error || !text || !text.trim()) {
         home();
         if (error !== 'cancelled') alert(error || 'No text found. Try a sharper, well-lit photo.');
@@ -483,8 +499,18 @@ const app = (() => {
       reason = error || 'No recipe in the page';
       Native.render(url);
     },
+    tiktokReply(url, json) {
+      if (view !== 'loading' || url !== waiting) return;
+      let post = {};
+      try { post = JSON.parse(json) || {}; } catch { /* handled as no caption */ }
+      fromCaption(url, post.title || '', /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '');
+    },
     rendered(url, html) {
       if (view !== 'loading' || url !== waiting) return;
+      if (Recipe.social(url)) {
+        const post = Recipe.preview(html || '');
+        return fromCaption(url, post.caption, post.image);
+      }
       const recipe = (html && Recipe.parseRecipe(html, url)) || partial;
       if (recipe) {
         review(recipe);

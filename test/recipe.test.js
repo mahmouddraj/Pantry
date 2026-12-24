@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, parseText, firstUrl, scale, classify } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl, scale, classify, social, preview, parseCaption } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -89,4 +89,17 @@ test('works out course, cuisine and type', () => {
     { course: 'Breakfast', cuisine: 'Norwegian', type: 'Vegetarian' });
   assert.strictEqual(classify({ title: 'Risotto', ingredients: ['chicken stock', 'rice'] }).type, '');
   assert.strictEqual(classify({ title: 'Fried rice', ingredients: ['bacon'], type: 'Other' }).type, 'Other');
+});
+
+test('recognises social links without being fooled', () => {
+  assert.strictEqual(social('https://vt.tiktok.com/abc/'), 'tiktok');
+  assert.strictEqual(social('https://www.instagram.com/reel/x/'), 'instagram');
+  assert.strictEqual(social('https://instagram.com.evil.example/x'), '');
+});
+
+test('reads a recipe from a caption', () => {
+  const p = preview('<meta property="og:description" content="5 likes - cook on 1 May: &quot;Garlic pasta&#xa;Ingredients:&#xa;- 200g pasta&#xa;- 2 garlic&#xa;1. Boil.&#xa;2. Toss. #pasta #yum&quot;." />');
+  const r = parseCaption(p.caption, 'u');
+  assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Garlic pasta', ['200g pasta', '2 garlic'], ['1. Boil.', '2. Toss.']]);
+  assert.strictEqual(parseCaption('so good #food'), null);
 });
