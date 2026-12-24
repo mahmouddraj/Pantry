@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRecipe, parseText, firstUrl, scale, classify, social, preview, parseCaption } = require('../app/src/main/assets/recipe.js');
+const { parseRecipe, parseText, firstUrl, scale, classify, social, preview, parseCaption, tiktokCaption } = require('../app/src/main/assets/recipe.js');
 
 const page = data => `<html><script type="application/ld+json">${JSON.stringify(data)}</script></html>`;
 
@@ -102,4 +102,10 @@ test('reads a recipe from a caption', () => {
   const r = parseCaption(p.caption, 'u');
   assert.deepStrictEqual([r.title, r.ingredients, r.steps], ['Garlic pasta', ['200g pasta', '2 garlic'], ['1. Boil.', '2. Toss.']]);
   assert.strictEqual(parseCaption('so good #food'), null);
+});
+
+test('reads the right TikTok caption from page data', () => {
+  const html = '{"id":"9","desc":"other"},{"id":"7","desc":"Dal \\"easy\\"\\nIngredients"}';
+  assert.strictEqual(tiktokCaption(html, '7'), 'Dal "easy"\nIngredients');
+  assert.strictEqual(tiktokCaption(html, '8'), '');
 });

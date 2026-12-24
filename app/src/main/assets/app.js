@@ -20,6 +20,7 @@ const app = (() => {
   let waiting = '';
   let reason = '';
   let partial = null;
+  let video = null;
 
   // For troubleshooting. Never pass tokens or recipe text in here.
   const log = message => Native.log?.(message);
@@ -518,11 +519,19 @@ const app = (() => {
       if (view !== 'loading' || url !== waiting) return;
       let post = {};
       try { post = JSON.parse(json) || {}; } catch { /* handled as no caption */ }
-      fromCaption(url, post.title || '', /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '', error);
+      const image = /^https:/.test(post.thumbnail_url) ? post.thumbnail_url : '';
+      log('tiktok fields: ' + Object.keys(post).join(', ') + '; title ' + (post.title || '').length + ' characters');
+      if (post.title || error) return fromCaption(url, post.title || '', image, error);
+      // Some replies have no caption, so read it from the video page instead.
+      video = { id: (/player\/v1\/(\d+)/.exec(post.html || '') || [])[1], image };
+      Native.render(url);
     },
     rendered(url, html) {
       log('hidden browser: ' + (html ? html.length + ' characters' : 'nothing'));
       if (view !== 'loading' || url !== waiting) return;
+      if (Recipe.social(url) === 'tiktok') {
+        return fromCaption(url, Recipe.tiktokCaption(html || '', video?.id), video?.image);
+      }
       if (Recipe.social(url)) {
         const post = Recipe.preview(html || '');
         return fromCaption(url, post.caption, post.image);

@@ -249,6 +249,17 @@
     return { caption: quoted ? quoted[1] : '', image: picture(meta('image')) };
   }
 
+  // A TikTok video page carries its caption in the page data. Match the video's
+  // own ID so a related video's caption is never picked up.
+  function tiktokCaption(html, id) {
+    const found = id && new RegExp('"id":"' + id + '","desc":("(?:[^"\\\\]|\\\\.)*")').exec(html);
+    if (found) {
+      try { return JSON.parse(found[1]); } catch { /* fall through to the preview tags */ }
+    }
+    const meta = /<meta[^>]+property="og:description"[^>]*content="([^"]*)"/i.exec(html);
+    return meta ? decode(meta[1]) : '';
+  }
+
   // Captions are looser than web pages, and often have no "Method" heading.
   function parseCaption(caption, url) {
     const lines = String(caption || '').split('\n')
@@ -273,7 +284,7 @@
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, social, preview, parseCaption };
+  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, social, preview, parseCaption, tiktokCaption };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);
