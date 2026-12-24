@@ -14,5 +14,10 @@ so updating means uninstalling first, which deletes your recipes (back them up f
 1. Recipe library and link import (done)
 2. Weekly meal planner with Google Calendar
 3. Shopping list with Coles search links
-4. Photo import
-5. Sync across devices
+4. Photo and PDF import (done)
+5. Sync across devices (done)
+
+## Sync setup
+1. Create a **private** repository, for example `pantry-data`.
+2. GitHub → Settings → Developer settings → Fine-grained tokens → Generate. Choose only that repository, with **Contents: Read and write**.
+3. In the app on each phone: ⋮ → Sync, enter `owner/pantry-data` and the token.

@@ -3,7 +3,19 @@ const app = (() => {
   const stored = Native.load();
   let recipes = [];
   let broken = stored === null;
-  try { if (!broken) recipes = JSON.parse(stored); } catch { broken = true; }
+  let tombstones = [];
+  try {
+    if (!broken) {
+      const all = JSON.parse(stored);
+      recipes = all.filter(r => !r.deleted);
+      tombstones = all.filter(r => r.deleted);
+    }
+  } catch { broken = true; }
+  let syncTimer = 0;
+  let syncNote = '';
+  let syncing = false;
+  let again = false;
+  let conflicts = 0;
   let view = 'list';
   let waiting = '';
   let reason = '';
@@ -46,16 +58,70 @@ const app = (() => {
     window.scrollTo(0, 0);
   }
 
-  function persist(next) {
-    if (broken || !Native.save(JSON.stringify(next))) {
+  function write(live, dead) {
+    if (broken || !Native.save(JSON.stringify([...live, ...dead]))) {
       alert("Couldn't save. Nothing was changed.");
       return false;
     }
-    recipes = next;
+    recipes = live;
+    tombstones = dead;
     return true;
   }
 
+  // Stamps what changed and remembers deletions, so other devices can follow.
+  function persist(next) {
+    const now = Date.now();
+    const before = new Set(recipes);
+    const live = next.map(r => (before.has(r) ? r : { ...r, updatedAt: now }));
+    const ids = new Set(live.map(r => r.id));
+    const dead = [
+      ...tombstones.filter(t => !ids.has(t.id)),
+      ...recipes.filter(r => !ids.has(r.id)).map(r => ({ id: r.id, deleted: true, updatedAt: now }))
+    ];
+    if (!write(live, dead)) return false;
+    syncSoon();
+    return true;
+  }
+
+  const setting = key => Native.getSetting(key);
+
+  function syncSoon() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, 1500);
+  }
+
+  function syncStatus(text) {
+    syncNote = text;
+    const note = document.getElementById('sync');
+    if (note) note.textContent = text;
+  }
+
+  function syncNow() {
+    if (broken || !setting('repo') || !setting('token')) return;
+    if (syncing) { again = true; return; }
+    syncing = true;
+    syncStatus('Syncing…');
+    Native.pull(setting('repo'), setting('token'));
+  }
+
+  function syncDone(message) {
+    syncing = false;
+    syncStatus(message);
+    if (again) { again = false; syncSoon(); }
+  }
+
+  const synced = () => {
+    conflicts = 0;
+    syncDone('Synced at ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }));
+  };
+
   const closeSheet = () => document.querySelector('.scrim')?.remove();
+
+  function scan(start) {
+    waiting = 'scan';
+    show('loading', appBar('Scanning', home), el('div', { className: 'progress' }), el('p', { textContent: 'Reading your recipe…' }));
+    start();
+  }
 
   function addSheet() {
     const link = el('input', { type: 'url', placeholder: ' ' });
@@ -64,13 +130,28 @@ const app = (() => {
       el('h2', { textContent: 'Add a recipe' }),
       field('Recipe link', link),
       button('Import from link', () => { if (Recipe.firstUrl(link.value)) { closeSheet(); importLink(link.value); } else alert("That doesn't look like a link."); }),
-      button('Paste recipe text', act(() => paste()), 'tonal'),
+      button('Take a photo', act(() => scan(() => Native.takePhoto())), 'tonal'),
+      button('Choose photos or PDF', act(() => scan(() => Native.pickFiles())), 'tonal'),
+      button('Paste recipe text', act(() => paste()), 'text'),
       button('Type it in', act(() => edit()), 'text'));
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
   function settings() {
+    const repo = el('input', { value: setting('repo'), placeholder: ' ', autocapitalize: 'off' });
+    const token = el('input', { type: 'password', value: setting('token'), placeholder: ' ' });
     show('settings', appBar('Settings', home),
+      el('div', { className: 'panel' }, el('h3', { textContent: 'Sync' }),
+        field('Private repo (owner/name)', repo),
+        field('GitHub token', token),
+        el('p', { className: 'meta', id: 'sync', textContent: syncNote || (setting('repo') ? 'Ready' : 'Not set up') }),
+        button('Save and sync', () => {
+          const name = repo.value.trim();
+          if (name && !/^[\w.-]+\/[\w.-]+$/.test(name)) return alert('Enter the repo as owner/name, for example yourname/pantry-data');
+          Native.setSetting('repo', name);
+          Native.setSetting('token', token.value.trim());
+          if (name) syncNow(); else syncStatus('Sync is off');
+        }, 'tonal')),
       el('div', { className: 'panel' }, el('h3', { textContent: 'Your recipes' }),
         button('Back up recipes', () => Native.exportBackup(JSON.stringify(recipes)), 'tonal'),
         button('Restore from backup', () => Native.importBackup(), 'tonal')),
@@ -173,7 +254,8 @@ const app = (() => {
         el('div', { className: 'meta', textContent: date(c.date) }),
         el('p', { textContent: c.text }),
         button('Delete', () => {
-          if (confirm('Delete this comment?') && update(current(r), { comments: all.filter((_, j) => j !== i) })) draw();
+          const removedComments = [...(current(r).removedComments || []), c.date];
+          if (confirm('Delete this comment?') && update(current(r), { comments: all.filter((_, j) => j !== i), removedComments })) draw();
         }, 'link'))));
     }
     draw();
@@ -317,8 +399,8 @@ const app = (() => {
     edit(same ? { ...same, ...recipe, id: same.id } : recipe);
   }
 
-  function paste(url) {
-    const box = el('textarea', { rows: 14, placeholder: 'Paste the recipe here, including the "Ingredients" and "Method" headings' });
+  function paste(url, text) {
+    const box = el('textarea', { rows: 14, value: text || '', placeholder: 'Paste the recipe here, including the "Ingredients" and "Method" headings' });
     show('paste', appBar('Paste recipe', home), box,
       button('Read recipe', () => {
         const recipe = Recipe.parseText(box.value, '', url);
@@ -337,8 +419,46 @@ const app = (() => {
   }
 
   home();
+  syncSoon();
 
   return {
+    resume: syncSoon,
+    pulled(content, sha, error) {
+      if (error) return syncDone("Couldn't sync: " + error);
+      let remote;
+      try { remote = content ? JSON.parse(content) : []; } catch { remote = null; }
+      if (!Array.isArray(remote)) return syncDone("Couldn't sync: the file in the repo is damaged");
+      const local = [...recipes, ...tombstones];
+      const merged = Sync.merge(remote, local);
+      if (!Sync.same(merged, local)) {
+        if (!write(merged.filter(r => !r.deleted), merged.filter(r => r.deleted))) return syncDone("Couldn't save");
+        if (view === 'list' && !document.querySelector('.scrim')) home();
+      }
+      if (Sync.same(merged, remote)) return synced();
+      Native.push(setting('repo'), setting('token'), JSON.stringify(merged), sha);
+    },
+    pushed(error, conflict) {
+      // Another device uploaded first: fetch its copy and combine again.
+      if (conflict && conflicts++ < 3) { again = true; return syncDone('Syncing…'); }
+      if (error) return syncDone("Couldn't sync: " + error);
+      synced();
+    },
+    scanned(text, error) {
+      if (!(view === 'list' || (view === 'loading' && waiting === 'scan'))) return;
+      if (error || !text || !text.trim()) {
+        home();
+        if (error !== 'cancelled') alert(error || 'No text found. Try a sharper, well-lit photo.');
+        return;
+      }
+      const recipe = Recipe.parseText(text, '', '');
+      if (recipe) {
+        edit(recipe);
+        alert('Check the scanned text before saving.');
+        return;
+      }
+      paste('', text);
+      alert('Add an "Ingredients" line and a "Method" line above those parts, then tap Read recipe.');
+    },
     shared: importLink,
     updateStatus(message, available) {
       const note = document.getElementById('update');

@@ -2,8 +2,14 @@ package com.mahmouddraj.pantry;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.graphics.Bitmap;
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.AtomicFile;
@@ -15,6 +21,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -29,13 +41,20 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private static final int EXPORT = 1;
     private static final int IMPORT = 2;
-    private static final int MAX_BYTES = 5 * 1024 * 1024;
+    private static final int PHOTO = 3;
+    private static final int FILES = 4;
+    private static final int MAX_PAGES = 10;
+    private static final int MAX_BYTES = 20 * 1024 * 1024;
     private static final String LATEST =
             "https://api.github.com/repos/mahmouddraj/Pantry/releases/latest";
 
@@ -47,10 +66,13 @@ public class MainActivity extends Activity {
     private boolean ready;
     private String pendingShare;
     private String pendingExport;
+    private Uri photo;
+    private String[] pendingScan;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null && state.getString("photo") != null) photo = Uri.parse(state.getString("photo"));
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);
@@ -72,6 +94,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 ready = true;
                 deliverShare();
+                deliverScan();
             }
         });
 
@@ -88,6 +111,156 @@ public class MainActivity extends Activity {
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
         if (state == null) readShare(getIntent());
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (photo != null) state.putString("photo", photo.toString());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (ready) web.evaluateJavascript("app.resume()", null);
+    }
+
+    private void deliverScan() {
+        if (ready && pendingScan != null) {
+            call("app.scanned", pendingScan[0], pendingScan[1]);
+            pendingScan = null;
+        }
+    }
+
+    private void scanned(String text, String error) {
+        runOnUiThread(() -> {
+            pendingScan = new String[] {text, error};
+            deliverScan();
+        });
+    }
+
+    // Reads the text in photos and PDF pages. Nothing leaves the phone.
+    private void recognise(List<Uri> files, Uri temporary) {
+        new Thread(() -> {
+            TextRecognizer reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            try {
+                StringBuilder text = new StringBuilder();
+                for (Uri file : files) {
+                    String type = getContentResolver().getType(file);
+                    if ("application/pdf".equals(type)) readPdf(reader, file, text);
+                    else text.append(Tasks.await(reader.process(InputImage.fromFilePath(this, file))).getText()).append('\n');
+                }
+                scanned(text.toString(), null);
+            } catch (Exception | OutOfMemoryError e) {
+                scanned(null, "Couldn't read that file: " + e.getMessage());
+            } finally {
+                reader.close();
+                if (temporary != null) getContentResolver().delete(temporary, null, null);
+            }
+        }).start();
+    }
+
+    private void readPdf(TextRecognizer reader, Uri file, StringBuilder text) throws Exception {
+        try (ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(file, "r");
+             PdfRenderer pdf = new PdfRenderer(descriptor)) {
+            for (int i = 0; i < Math.min(pdf.getPageCount(), MAX_PAGES); i++) {
+                Bitmap bitmap;
+                try (PdfRenderer.Page page = pdf.openPage(i)) {
+                    int width = 1600;
+                    int height = Math.min(4000, width * page.getHeight() / page.getWidth());
+                    bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(0xFFFFFFFF);
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                }
+                text.append(Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0))).getText()).append('\n');
+                bitmap.recycle();
+            }
+        }
+    }
+
+    private static HttpURLConnection github(String path, String token, String accept) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/" + path).openConnection();
+        // Never pass the token on to another address.
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setUseCaches(false);
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        c.setRequestProperty("Accept", accept);
+        return c;
+    }
+
+    private static void expect(int code, int wanted) throws IOException {
+        if (code == wanted) return;
+        if (code == 401) throw new IOException("GitHub rejected the token. It may have expired.");
+        if (code == 403) throw new IOException("The token isn't allowed to do that. It needs Contents read and write.");
+        if (code == 404) throw new IOException("Repo not found, or the token can't see it.");
+        throw new IOException("GitHub answered " + code);
+    }
+
+    // The ID Git gives a file's contents, needed to replace exactly the copy we read.
+    private static String blobId(byte[] data) throws Exception {
+        MessageDigest sha = MessageDigest.getInstance("SHA-1");
+        sha.update(("blob " + data.length + "\0").getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : sha.digest(data)) hex.append(String.format("%02x", b));
+        return hex.toString();
+    }
+
+    private static void checkName(String repo) throws IOException {
+        if (!repo.matches("[\\w.-]+/[\\w.-]+") || repo.contains("..")) throw new IOException("Check the repo name");
+    }
+
+    private void pull(String repo, String token) {
+        try {
+            checkName(repo);
+            HttpURLConnection c = github(repo, token, "application/vnd.github+json");
+            expect(c.getResponseCode(), 200);
+            try (InputStream in = c.getInputStream()) {
+                // Recipes and comments must never end up somewhere public.
+                if (!new JSONObject(new String(readAll(in), StandardCharsets.UTF_8)).getBoolean("private")) {
+                    throw new IOException("That repo is public. Use a private one.");
+                }
+            }
+            c = github(repo + "/contents/pantry.json", token, "application/vnd.github.raw+json");
+            int code = c.getResponseCode();
+            if (code == 404) {
+                call("app.pulled", null, null, null);
+                return;
+            }
+            expect(code, 200);
+            try (InputStream in = c.getInputStream()) {
+                byte[] data = readAll(in);
+                call("app.pulled", new String(data, StandardCharsets.UTF_8), blobId(data), null);
+            }
+        } catch (Exception e) {
+            call("app.pulled", null, null, String.valueOf(e.getMessage()));
+        }
+    }
+
+    private void push(String repo, String token, String content, String sha) {
+        try {
+            checkName(repo);
+            JSONObject body = new JSONObject()
+                    .put("message", "Sync from Pantry")
+                    .put("content", Base64.getEncoder().encodeToString(content.getBytes(StandardCharsets.UTF_8)));
+            if (sha != null) body.put("sha", sha);
+            HttpURLConnection c = github(repo + "/contents/pantry.json", token, "application/vnd.github+json");
+            c.setRequestMethod("PUT");
+            c.setDoOutput(true);
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = c.getResponseCode();
+            if (code == 409 || code == 422) {
+                call("app.pushed", "Another device is syncing. Try again.", "yes");
+                return;
+            }
+            if (code != 201) expect(code, 200);
+            call("app.pushed", null, null);
+        } catch (Exception e) {
+            call("app.pushed", String.valueOf(e.getMessage()), null);
+        }
     }
 
     @Override
@@ -362,6 +535,54 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getSetting(String key) {
+            return getSharedPreferences("sync", MODE_PRIVATE).getString(key, "");
+        }
+
+        @JavascriptInterface
+        public void setSetting(String key, String value) {
+            getSharedPreferences("sync", MODE_PRIVATE).edit().putString(key, value).apply();
+        }
+
+        @JavascriptInterface
+        public void pull(String repo, String token) {
+            new Thread(() -> MainActivity.this.pull(repo, token)).start();
+        }
+
+        @JavascriptInterface
+        public void push(String repo, String token, String content, String sha) {
+            new Thread(() -> MainActivity.this.push(repo, token, content, sha)).start();
+        }
+
+        @JavascriptInterface
+        public void takePhoto() {
+            runOnUiThread(() -> {
+                try {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, "pantry-scan-" + System.currentTimeMillis() + ".jpg");
+                    values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                            .putExtra(MediaStore.EXTRA_OUTPUT, photo)
+                            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    camera.setClipData(ClipData.newRawUri("photo", photo));
+                    startActivityForResult(camera, PHOTO);
+                } catch (Exception e) {
+                    scanned(null, "Couldn't open the camera: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickFiles() {
+            runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "application/pdf"})
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILES));
+        }
+
+        @JavascriptInterface
         public void exportBackup(String json) {
             runOnUiThread(() -> {
                 pendingExport = json;
@@ -382,6 +603,32 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PHOTO) {
+            Uri taken = photo;
+            photo = null;
+            if (taken == null) return;
+            if (result == RESULT_OK) {
+                recognise(java.util.Collections.singletonList(taken), taken);
+            } else {
+                getContentResolver().delete(taken, null, null);
+                scanned(null, "cancelled");
+            }
+            return;
+        }
+        if (request == FILES) {
+            List<Uri> files = new ArrayList<>();
+            if (result == RESULT_OK && data != null) {
+                ClipData many = data.getClipData();
+                if (many != null) {
+                    for (int i = 0; i < Math.min(many.getItemCount(), MAX_PAGES); i++) files.add(many.getItemAt(i).getUri());
+                } else if (data.getData() != null) {
+                    files.add(data.getData());
+                }
+            }
+            if (files.isEmpty()) scanned(null, "cancelled");
+            else recognise(files, null);
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         try {
             if (request == EXPORT && pendingExport != null) {

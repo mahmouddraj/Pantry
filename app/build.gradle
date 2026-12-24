@@ -1,5 +1,10 @@
 plugins { id "com.android.application" }
 
+dependencies {
+    // Reads text from photos on the phone itself.
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}
+
 android {
     namespace "com.mahmouddraj.pantry"
     compileSdk 35
