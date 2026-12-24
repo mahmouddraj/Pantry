@@ -435,6 +435,8 @@ const app = (() => {
   function fromCaption(url, caption, image, error) {
     const recipe = Recipe.parseCaption(caption, url);
     log('caption: ' + (caption || '').length + ' characters, ' + (recipe ? 'recipe found' : 'no ingredient list'));
+    // The layout of a caption that couldn't be read, with line breaks made visible.
+    if (!recipe && caption) log('caption text: ' + JSON.stringify(caption.slice(0, 1500)));
     if (recipe) {
       review({ ...recipe, image: image || '' });
       alert('Check this against the video before saving.');

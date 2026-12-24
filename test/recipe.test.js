@@ -117,3 +117,8 @@ test('reads a caption with no Ingredients or Method headings', () => {
   assert.deepStrictEqual(r.steps, ['Heat oil.', 'Add noodles.']);
   assert.strictEqual(parseCaption('We visited 3 cafes\n2 were great'), null);
 });
+
+test('splits captions on any kind of line break', () => {
+  const r = parseCaption('Dal\u2028Ingredients\r1 cup lentils<br>Method\u2029Simmer.');
+  assert.deepStrictEqual([r.ingredients, r.steps], [['1 cup lentils'], ['Simmer.']]);
+});

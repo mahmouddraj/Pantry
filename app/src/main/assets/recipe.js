@@ -262,7 +262,7 @@
 
   // Captions are looser than web pages, and often have no "Method" heading.
   function parseCaption(caption, url) {
-    const lines = String(caption || '').split('\n')
+    const lines = String(caption || '').split(/\r\n?|\n|\u2028|\u2029|<br\s*\/?>/i)
       .map(s => s.replace(/(?:#[\p{L}\p{N}_]+\s*)+$/u, '').replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, ''))
       .filter(Boolean);
     if (!lines.length) return null;
