@@ -1,7 +1,9 @@
 package com.mahmouddraj.pantry;
 
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.AtomicFile;
@@ -15,6 +17,7 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -33,6 +36,12 @@ public class MainActivity extends Activity {
     private static final int EXPORT = 1;
     private static final int IMPORT = 2;
     private static final int MAX_BYTES = 5 * 1024 * 1024;
+    private static final String LATEST =
+            "https://api.github.com/repos/mahmouddraj/Pantry/releases/latest";
+
+    private WebView renderer;
+    private String apkUrl;
+    private FrameLayout root;
 
     private WebView web;
     private boolean ready;
@@ -66,7 +75,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(0xFF2F6B4F);
         root.addView(web);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -160,6 +169,108 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Some pages only work in a real browser, so load them in a hidden one.
+    // It has no native bridge, so the page can't reach the app's data.
+    private void render(String address) {
+        stopRendering();
+        final WebView page = new WebView(this);
+        renderer = page;
+        page.getSettings().setJavaScriptEnabled(true);
+        page.getSettings().setDomStorageEnabled(true);
+        page.getSettings().setAllowContentAccess(false);
+        page.getSettings().setAllowFileAccess(false);
+        page.setVisibility(android.view.View.INVISIBLE);
+        final Runnable grab = () -> {
+            if (renderer != page) return;
+            page.evaluateJavascript("document.documentElement.outerHTML", result -> {
+                if (renderer != page) return;
+                String html = null;
+                try {
+                    Object value = new JSONTokener(result).nextValue();
+                    if (value instanceof String) html = (String) value;
+                } catch (Exception ignored) {
+                    // No readable page. The app offers pasting instead.
+                }
+                stopRendering();
+                call("app.rendered", address, html);
+            });
+        };
+        page.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String scheme = request.getUrl().getScheme();
+                return !"https".equals(scheme) && !"http".equals(scheme);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                view.postDelayed(grab, 3000);
+            }
+        });
+        root.addView(page, 0);
+        root.postDelayed(grab, 30000);
+        page.loadUrl(address);
+    }
+
+    private void stopRendering() {
+        if (renderer == null) return;
+        root.removeView(renderer);
+        renderer.destroy();
+        renderer = null;
+    }
+
+    private long installedVersion() throws Exception {
+        return getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+    }
+
+    private void checkForUpdate() {
+        try {
+            JSONObject release = new JSONObject(download(LATEST));
+            long latest = Long.parseLong(release.getString("tag_name").substring(1));
+            if (latest <= installedVersion()) {
+                call("app.updateStatus", "You have the latest version.", null);
+                return;
+            }
+            apkUrl = release.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
+            call("app.updateStatus", "Version " + latest + " is available.", "yes");
+        } catch (Exception e) {
+            call("app.updateStatus", "Couldn't check for updates: " + e.getMessage(), null);
+        }
+    }
+
+    // Android only installs this over the app if it is signed with the same key.
+    private void installUpdate() {
+        try {
+            if (apkUrl == null || !apkUrl.startsWith("https://github.com/mahmouddraj/")) return;
+            PackageInstaller installer = getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params =
+                    new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(getPackageName());
+            int id = installer.createSession(params);
+            try (PackageInstaller.Session session = installer.openSession(id)) {
+                HttpURLConnection c = (HttpURLConnection) new URL(apkUrl).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                if (c.getResponseCode() != 200) throw new IOException("Download failed");
+                try (InputStream in = c.getInputStream();
+                     OutputStream out = session.openWrite("pantry.apk", 0, -1)) {
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    session.fsync(out);
+                } finally {
+                    c.disconnect();
+                }
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                        | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                session.commit(PendingIntent.getBroadcast(this, id,
+                        new Intent(this, UpdateReceiver.class), flags).getIntentSender());
+            }
+        } catch (Exception e) {
+            call("app.updateStatus", "Update failed: " + e.getMessage(), "yes");
+        }
+    }
+
     private AtomicFile store() {
         return new AtomicFile(new File(getFilesDir(), "recipes.json"));
     }
@@ -200,6 +311,32 @@ public class MainActivity extends Activity {
                     call("app.fetched", url, null, String.valueOf(e.getMessage()));
                 }
             }).start();
+        }
+
+        @JavascriptInterface
+        public void render(String url) {
+            if (url.startsWith("https://") || url.startsWith("http://")) {
+                runOnUiThread(() -> MainActivity.this.render(url.replaceFirst("^http:", "https:")));
+            }
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            new Thread(MainActivity.this::checkForUpdate).start();
+        }
+
+        @JavascriptInterface
+        public void installUpdate() {
+            new Thread(MainActivity.this::installUpdate).start();
+        }
+
+        @JavascriptInterface
+        public String version() {
+            try {
+                return String.valueOf(installedVersion());
+            } catch (Exception e) {
+                return "?";
+            }
         }
 
         @JavascriptInterface

@@ -53,7 +53,12 @@ const app = (() => {
       button('Add manually', () => edit(), 'plain'),
       search, results,
       button('Back up recipes', () => Native.exportBackup(JSON.stringify(recipes)), 'plain'),
-      button('Restore from backup', () => Native.importBackup(), 'plain'));
+      button('Restore from backup', () => Native.importBackup(), 'plain'),
+      el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() }),
+      button('Check for update', () => {
+        document.getElementById('update').textContent = 'Checking…';
+        Native.checkUpdate();
+      }, 'plain'));
     draw();
   }
 
@@ -129,6 +134,20 @@ const app = (() => {
 
   return {
     shared: importLink,
+    updateStatus(message, available) {
+      const note = document.getElementById('update');
+      if (!note) return;
+      note.textContent = message;
+      document.getElementById('install')?.remove();
+      if (!available) return;
+      const install = button('Install update', () => {
+        install.disabled = true;
+        note.textContent = 'Downloading…';
+        Native.installUpdate();
+      });
+      install.id = 'install';
+      note.after(install);
+    },
     fetched(url, html, error) {
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);

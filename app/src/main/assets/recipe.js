@@ -47,12 +47,18 @@
     const isIngredients = heading('ingredients?');
     const isMethod = heading('method|instructions|directions|preparation|steps');
     const isEnd = /^(notes?|nutrition|tips|comments?|reviews?|leave a |related|you (may|might)|share\b|did you make)/i;
-    const start = lines.findIndex(l => isIngredients.test(l));
+    // Use the last complete pair: it's usually the recipe card, free of notes.
+    let start = -1;
+    lines.forEach((l, i) => {
+      if (isIngredients.test(l) && lines.slice(i + 1).some(x => isMethod.test(x))) start = i;
+    });
     const middle = lines.findIndex((l, i) => i > start && isMethod.test(l));
     if (start < 0 || middle < 0) return null;
     let end = lines.findIndex((l, i) => i > middle && isEnd.test(l));
     if (end < 0) end = Math.min(lines.length, middle + 41);
-    const ingredients = lines.slice(start + 1, middle);
+    let ingredients = lines.slice(start + 1, middle);
+    const notes = ingredients.findIndex(l => /^notes?\b/i.test(l));
+    if (notes >= 0) ingredients = ingredients.slice(0, notes);
     const method = lines.slice(middle + 1, end);
     if (!ingredients.length || !method.length || ingredients.length > 80) return null;
     return { title: title || (start > 0 ? lines[0] : ''), servings: '', minutes: 0, ingredients, steps: method, url: url || '' };
