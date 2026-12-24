@@ -1,0 +1,25 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.mahmouddraj.pantry"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.mahmouddraj.pantry"
+        minSdk 30
+        targetSdk 35
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer)
+        versionName "0.1"
+    }
+    // A fixed signing key lets new builds install over old ones without losing data.
+    def keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore) {
+        signingConfigs {
+            debug {
+                storeFile file(keystore)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias "pantry"
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+}
