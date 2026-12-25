@@ -151,3 +151,16 @@ test('pictures on the thumbnail server are accepted, and plain pasta is not', ()
   assert.strictEqual(choosePicture('Fish tacos', found('Taco')), at(0));
   assert.strictEqual(choosePicture('Spaghetti Bolognese', found('Spaghetti', 'Bolognese sauce')), at(1));
 });
+
+test('recipe cards are read from a listing page', () => {
+  const { parseCards } = require('../app/src/main/assets/recipe.js');
+  const site = 'https://www.recipetineats.com/';
+  const html = `<nav><a href="${site}category/soup-recipes/"><img src="${site}x.jpg" alt="Soups"></a></nav>
+    <article><a class="entry-image-link" href="${site}pavlova-recipe/"><img src="data:image/gif;base64,AA" data-lazy-src="${site}pav.jpg?w=300" alt="Pav"></a>
+    <h2 class="entry-title"><a class="entry-title-link" href="${site}pavlova-recipe/">Pavlova &#8211; the best</a></h2><a href="${site}pavlova-recipe/#comments">12</a></article>
+    <article><h2><a href="${site}no-picture/">No picture</a></h2></article>`;
+  assert.deepStrictEqual(parseCards(html), [
+    { url: site + 'pavlova-recipe/', title: 'Pavlova – the best', image: site + 'pav.jpg?w=300' },
+    { url: site + 'no-picture/', title: 'No picture', image: '' }]);
+  assert.deepStrictEqual(parseCards(''), []);
+});

@@ -184,3 +184,9 @@ body.plan main, body.shop main { padding-bottom: 96px; }
 .segments button { flex: 1; min-height: 40px; background: none; font-size: 14px; font-weight: 500; }
 .segments button + button { border-left: 1px solid var(--outline); }
 .segments .selected { background: var(--secondary); color: var(--on-secondary); }
+/* Discover. */
+body.discover main { padding-bottom: 96px; }
+.found { padding: 0; cursor: default; }
+.found a { display: block; flex: 1; color: inherit; text-decoration: none; }
+.found .title { margin-bottom: 4px; }
+.found button { width: calc(100% - 16px); margin: 4px 8px 8px; min-height: 40px; }

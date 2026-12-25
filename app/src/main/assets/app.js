@@ -65,6 +65,7 @@ const app = (() => {
     more: 'M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z',
     heart: 'M12 21.4l-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.6z',
     heartOutline: 'M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.5 11.5L12 21.4l1.5-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6h-.2C7.1 14.2 4 11.4 4 8.5 4 6.5 5.500 5 7.5 5c1.5 0 3 1 3.6 2.400h1.900C13.500 6 15 5 16.500 5c2 0 3.500 1.500 3.500 3.500 0 2.900-3.100 5.700-7.900 10.100z',
+    search: 'M15.500 14h-.800l-.300-.300A6.500 6.500 0 109.500 16c1.600 0 3.100-.600 4.200-1.600l.300.300v.800l5 5 1.500-1.500zm-6 0a4.500 4.500 0 110-9 4.500 4.500 0 010 9z',
     filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
     edit: 'M3 17.2V21h3.8L17.8 10 14 6.2 3 17.2zM20.7 7a1 1 0 000-1.4l-2.3-2.3a1 1 0 00-1.4 0l-1.8 1.8L19 8.9z',
     recipes: 'M18 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V4a2 2 0 00-2-2zM6 4h5v8l-2.500-1.500L6 12z',
@@ -81,6 +82,7 @@ const app = (() => {
     restore: 'M19.400 10A7.500 7.500 0 005.400 8 6 6 0 006 20h13a5 5 0 00.400-10zM17 13l-5 5-5-5h3V9h4v4z',
     update: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
     clear: 'M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z',
+    discover: 'M12 2a10 10 0 100 20 10 10 0 000-20zm2.200 12.200L6 18l3.800-8.200L18 6z',
     share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
   };
   function icon(name) {
@@ -347,10 +349,87 @@ const app = (() => {
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
-  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner], ['Shop', shopping], ['Freezer', freezer]].map(([name, go]) =>
+  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Discover', discover], ['Plan', planner], ['Shop', shopping], ['Freezer', freezer]].map(([name, go]) =>
     el('button', { className: name === active ? 'active' : '', onclick: go }, icon(name.toLowerCase()), el('span', { textContent: name }))));
 
-  const leave = () => (origin === 'plan' ? planner() : home());
+  const SITE = 'https://www.recipetineats.com/';
+  const TOPICS = [['Latest', ''], ['Quick & easy', 'category/quick-and-easy/'], ['Chicken', 'category/chicken-recipes/'],
+    ['Pasta', 'category/pasta-recipes/'], ['Vegetarian', 'category/vegetarian-recipes/'], ['Asian', 'category/asian-recipes/'],
+    ['Soup', 'category/soup-recipes/'], ['One pot', 'category/one-pot-recipes/'], ['Slow cooker', 'category/slow-cooker-recipes/']];
+  const pages = new Map();
+  const adding = new Set();
+  let browsing = SITE;
+  let searched4 = '';
+
+  const address = url => String(url || '').replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '');
+  const savedFrom = url => recipes.find(r => r.url && address(r.url) === address(url));
+
+  function load(url) {
+    pages.set(url, { loading: true });
+    Native.fetch(url);
+  }
+
+  function listed(url, html, error) {
+    const items = html ? Recipe.parseCards(html) : [];
+    log('discover: ' + url.replace(SITE, '/') + ' → ' + (error || html.length + ' characters, ' + items.length + ' recipes'));
+    pages.set(url, { items, failed: !html });
+    if (view === 'discover' && browsing === url) discover(true);
+  }
+
+  function discover(keepScroll) {
+    const at = keepScroll === true ? window.scrollY : 0;
+    origin = 'discover';
+    if (!pages.has(browsing)) load(browsing);
+    const page = pages.get(browsing);
+    const open = (url, query) => { browsing = url; searched4 = query || ''; if (pages.get(url)?.failed) pages.delete(url); discover(); };
+    const search = el('input', { type: 'search', placeholder: 'Search RecipeTin Eats', value: searched4, enterKeyHint: 'search' });
+    const go = () => { const q = search.value.trim(); if (q) { search.blur(); open(SITE + '?s=' + encodeURIComponent(q), q); } };
+    search.onkeydown = e => { if (e.key === 'Enter') go(); };
+
+    const card = item => {
+      const saved = savedFrom(item.url);
+      const add = button(saved ? 'Added ✓' : adding.has(item.url) ? 'Adding…' : 'Add', () => {
+        if (saved) return detail(saved);
+        if (adding.has(item.url)) return;
+        adding.add(item.url);
+        discover(true);
+        Native.fetch(item.url);
+      }, saved ? 'text' : 'tonal');
+      return el('div', { className: 'card found' },
+        // Opens the recipe on the website, to read before adding.
+        el('a', { href: item.url },
+          el('div', { className: 'thumb' }, el('span', { textContent: '🍽️' }), item.image && picture(item.image)),
+          el('div', { className: 'title', textContent: item.title })),
+        add);
+    };
+
+    show('discover', appBar('Discover'),
+      el('div', { className: 'search' }, search, iconButton('search', 'Search', go)),
+      el('div', { className: 'chips scroll' }, ...TOPICS.map(([name, path]) => chip(name, browsing === SITE + path, () => open(SITE + path)))),
+      page.loading && el('div', { className: 'progress' }),
+      page.failed && el('p', { className: 'meta empty', textContent: "Couldn't load RecipeTin Eats. Check you're online." }),
+      page.failed && button('Try again', () => { pages.delete(browsing); discover(); }, 'tonal'),
+      page.items && !page.failed && !page.items.length && el('p', { className: 'meta empty', textContent: searched4 ? 'Nothing found. Try another word.' : "Couldn't read the recipes on this page." }),
+      page.items?.length && el('div', { className: 'cards' }, ...page.items.map(card)),
+      el('p', { className: 'meta' }, 'Recipes from ', el('a', { href: browsing, textContent: 'RecipeTin Eats' })),
+      navigation('Discover'));
+    window.scrollTo(0, at);
+  }
+
+  // One tap on Add saves the recipe without leaving the list.
+  function added(url, html) {
+    adding.delete(url);
+    const recipe = html && Recipe.parseRecipe(html, url);
+    if (!Recipe.complete(recipe)) {
+      // Fall back to the usual import, which can try harder or explain.
+      if (view === 'discover') importLink(url);
+      return;
+    }
+    if (!savedFrom(url)) persist([...recipes, { ...recipe, id: crypto.randomUUID?.() || String(Date.now() + Math.random()) }]);
+    if (view === 'discover' && !document.querySelector('.scrim')) discover(true);
+  }
+
+  const leave = () => (origin === 'discover' ? discover() : origin === 'plan' ? planner() : home());
 
   // Days left before the sync token stops working.
   function tokenDays() {
@@ -1354,6 +1433,8 @@ const app = (() => {
     },
     fetched(url, html, error) {
       log('page: ' + (html ? html.length + ' characters' : 'failed, ' + error));
+      if (pages.get(url)?.loading) return listed(url, html, error);
+      if (adding.has(url)) return added(url, html);
       if (view !== 'loading' || url !== waiting) return;
       const recipe = html && Recipe.parseRecipe(html, url);
       if (Recipe.complete(recipe)) return review(recipe);

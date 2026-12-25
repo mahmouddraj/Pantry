@@ -334,7 +334,30 @@
     return '';
   }
 
-  const api = { pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  // Reads the recipe cards on a RecipeTin Eats listing or search page.
+  function parseCards(html) {
+    const post = /^https:\/\/www\.recipetineats\.com\/(?!(?:category|blog|page|recipes|about|contact|my-recipetin|cookbooks?|privacy|terms)[\/-])[a-z0-9_-]+\/$/;
+    const attr = (tag, name) => new RegExp('\\s' + name + '\\s*=\\s*["\']([^"\']*)["\']', 'i').exec(tag)?.[1] || '';
+    const source = String(html || '').replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, ' ');
+    const images = new Map(), titles = new Map(), alts = new Map();
+    for (const [, open, inner] of source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const url = attr(open, 'href');
+      const img = /<img\b[^>]*>/i.exec(inner)?.[0];
+      if (!post.test(url) || !img) continue;
+      const src = [attr(img, 'data-lazy-src'), attr(img, 'data-src'), attr(img, 'src')].find(s => s.startsWith('https://'));
+      if (src && !images.has(url)) { images.set(url, clean(src)); alts.set(url, clean(attr(img, 'alt'))); }
+    }
+    for (const [, inner] of source.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]>/gi)) {
+      const link = /<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(inner);
+      const url = link && attr(link[1], 'href');
+      if (url && post.test(url) && clean(link[2]) && !titles.has(url)) titles.set(url, clean(link[2]));
+    }
+    // Pages without headings still name each dish in the picture's description.
+    const found = titles.size ? [...titles] : [...alts].filter(([, alt]) => alt);
+    return found.map(([url, title]) => ({ url, title, image: images.get(url) || '' })).slice(0, 40);
+  }
+
+  const api = { parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);
