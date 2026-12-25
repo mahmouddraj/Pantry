@@ -334,27 +334,47 @@
     return '';
   }
 
-  // Reads the recipe cards on a RecipeTin Eats listing or search page.
-  function parseCards(html) {
-    const post = /^https:\/\/www\.recipetineats\.com\/(?!(?:category|blog|page|recipes|about|contact|my-recipetin|cookbooks?|privacy|terms)[\/-])[a-z0-9_-]+\/$/;
+  // Reads the recipe cards on a site's listing or search page.
+  const host = url => /^https:\/\/(?:www\.)?([^\/?#]+)/i.exec(url)?.[1].toLowerCase() || '';
+  const NOT_POSTS = /^\/(category|tag|author|blog|page|recipes|recipe-index|about|contact|my-recipetin|cookbooks?|privacy|terms|shop|subscribe|wp-[a-z]+)([\/-]|$)/i;
+
+  function parseCards(html, base = 'https://www.recipetineats.com/') {
+    const site = host(base);
+    const post = url => {
+      if (host(url) !== site || /[?#]/.test(url)) return false;
+      const path = url.replace(/^https:\/\/[^\/]+/, '');
+      return /^\/(recipes?\/)?[a-z0-9_-]+\/?$/i.test(path) && !NOT_POSTS.test(path);
+    };
     const attr = (tag, name) => new RegExp('\\s' + name + '\\s*=\\s*["\']([^"\']*)["\']', 'i').exec(tag)?.[1] || '';
     const source = String(html || '').replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, ' ');
-    const images = new Map(), titles = new Map(), alts = new Map();
+    const cards = new Map();
+    const card = url => {
+      if (!cards.has(url)) cards.set(url, { url, heading: '', label: '', alt: '', image: '' });
+      return cards.get(url);
+    };
     for (const [, open, inner] of source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       const url = attr(open, 'href');
       const img = /<img\b[^>]*>/i.exec(inner)?.[0];
-      if (!post.test(url) || !img) continue;
+      if (!post(url) || !img) continue;
       const src = [attr(img, 'data-lazy-src'), attr(img, 'data-src'), attr(img, 'src')].find(s => s.startsWith('https://'));
-      if (src && !images.has(url)) { images.set(url, clean(src)); alts.set(url, clean(attr(img, 'alt'))); }
+      const entry = card(url);
+      if (src && !entry.image) { entry.image = clean(src); entry.alt = clean(attr(img, 'alt')); }
+      // Some sites put the name inside the same link as the picture.
+      const inside = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i.exec(inner);
+      entry.label = entry.label || clean(inside ? inside[1] : inner).replace(/(\s+(GF|DF|VG|VO|V))+$/, '');
     }
-    for (const [, inner] of source.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]>/gi)) {
+    for (const [, inner] of source.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)) {
       const link = /<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(inner);
       const url = link && attr(link[1], 'href');
-      if (url && post.test(url) && clean(link[2]) && !titles.has(url)) titles.set(url, clean(link[2]));
+      if (url && post(url) && clean(link[2])) card(url).heading = card(url).heading || clean(link[2]);
     }
-    // Pages without headings still name each dish in the picture's description.
-    const found = titles.size ? [...titles] : [...alts].filter(([, alt]) => alt);
-    return found.map(([url, title]) => ({ url, title, image: images.get(url) || '' })).slice(0, 40);
+    let found = [...cards.values()];
+    // Where a site keeps its recipes under /recipe/, other pages aren't recipes.
+    if (found.some(c => /\/recipes?\/[^\/]+\/?$/.test(c.url))) found = found.filter(c => /\/recipes?\/[^\/]+\/?$/.test(c.url));
+    // Where cards have linked headings, lone pictures are adverts and sidebars.
+    else if (found.some(c => c.heading)) found = found.filter(c => c.heading);
+    return found.map(c => ({ url: c.url, title: c.heading || c.label || c.alt, image: c.image }))
+      .filter(c => c.title).slice(0, 40);
   }
 
   const api = { parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };

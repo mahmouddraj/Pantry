@@ -164,3 +164,14 @@ test('recipe cards are read from a listing page', () => {
     { url: site + 'no-picture/', title: 'No picture', image: '' }]);
   assert.deepStrictEqual(parseCards(''), []);
 });
+
+test('recipe cards with the name inside the picture link are read', () => {
+  const { parseCards } = require('../app/src/main/assets/recipe.js');
+  const site = 'https://simplehomeedit.com/';
+  const html = `<h2>Most loved</h2><a href="${site}recipe/beef-burgers/"><img src="${site}a.webp" alt="Close-up of burgers"><span>Beef Burgers</span> <span>GF</span></a>
+    <a href="${site}recipe/soup/"><img src="${site}b.webp" alt="Soup"><h3>Lentil Soup</h3></a>
+    <a href="${site}about/"><img src="${site}c.webp" alt="Me"></a><a href="https://elsewhere.com/recipe/x/"><img src="${site}d.webp" alt="Advert"></a>`;
+  assert.deepStrictEqual(parseCards(html, site + 'recipes/'), [
+    { url: site + 'recipe/beef-burgers/', title: 'Beef Burgers', image: site + 'a.webp' },
+    { url: site + 'recipe/soup/', title: 'Lentil Soup', image: site + 'b.webp' }]);
+});

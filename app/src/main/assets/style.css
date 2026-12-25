@@ -190,3 +190,4 @@ body.discover main { padding-bottom: 96px; }
 .found a { display: block; flex: 1; color: inherit; text-decoration: none; }
 .found .title { margin-bottom: 4px; }
 .found button { width: calc(100% - 16px); margin: 4px 8px 8px; min-height: 40px; }
+.sources { margin-top: 0; }
