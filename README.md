@@ -13,7 +13,7 @@ so updating means uninstalling first, which deletes your recipes (back them up f
 ## Roadmap
 1. Recipe library and link import (done)
 2. Weekly meal planner that reads the phone's calendar (done)
-3. Shopping list with Coles search links
+3. Shopping list with Coles search links (done)
 4. Photo and PDF import (done)
 5. Sync across devices (done)
 

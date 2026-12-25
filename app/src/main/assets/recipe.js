@@ -298,12 +298,18 @@
   };
   const quick = r => r.minutes > 0 && r.minutes <= 30;
 
+  // Whether to suggest it for dinner. Untagged vegetarian dishes count if they're substantial.
+  function isDinner(r) {
+    const { course, type } = classify(r);
+    return course === 'Main' || (!course && type === 'Vegetarian' && r.ingredients.length >= 5);
+  }
+
   function firstUrl(text) {
     const m = /https?:\/\/[^\s"<>]+/i.exec(text || '');
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick };
+  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

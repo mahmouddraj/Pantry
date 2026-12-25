@@ -18,6 +18,7 @@ import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
@@ -50,6 +51,8 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -75,6 +78,7 @@ public class MainActivity extends Activity {
     private static final int RECIPE_CAMERA = 5;
     private static final int RECIPE_PICK = 6;
     private static final int CALENDAR = 7;
+    private static final int NOTIFY = 8;
     private static final int PHOTO_SIZE = 1280;
     private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
     private final AtomicBoolean syncingPhotos = new AtomicBoolean();
@@ -101,6 +105,7 @@ public class MainActivity extends Activity {
             Thread.setDefaultUncaughtExceptionHandler(new CrashLogger(getApplicationContext(), crash));
         }
         if (state != null && state.getString("photo") != null) photo = Uri.parse(state.getString("photo"));
+        Reminder.schedule(this);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);
@@ -251,6 +256,9 @@ public class MainActivity extends Activity {
             checkName(repo);
             HttpURLConnection c = github(repo, token, "application/vnd.github+json");
             expect(c.getResponseCode(), 200);
+            String expiry = c.getHeaderField("github-authentication-token-expiration");
+            getSharedPreferences("sync", MODE_PRIVATE).edit()
+                    .putString("tokenExpiry", expiry == null ? "" : expiry).apply();
             try (InputStream in = c.getInputStream()) {
                 // Recipes and comments must never end up somewhere public.
                 if (!new JSONObject(new String(readAll(in), StandardCharsets.UTF_8)).getBoolean("private")) {
@@ -518,6 +526,13 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == NOTIFY) {
+            boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").apply();
+            Reminder.schedule(this);
+            call("app.reminderSet", granted ? null
+                    : "To get reminders, allow Notifications for Pantry in Android Settings \u2192 Apps \u2192 Pantry.");
+        }
         if (request == CALENDAR) {
             boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
             call("app.calendarAllowed", granted ? "yes" : "no");
@@ -598,14 +613,17 @@ public class MainActivity extends Activity {
         String problem = null;
         try {
             checkName(repo);
-            Set<String> remote = new HashSet<>();
+            Map<String, String> remote = new HashMap<>();
             HttpURLConnection c = github(repo + "/contents/photos", token, "application/vnd.github+json");
             int code = c.getResponseCode();
             if (code != 404) {
                 expect(code, 200);
                 try (InputStream in = c.getInputStream()) {
                     JSONArray list = new JSONArray(new String(readAll(in), StandardCharsets.UTF_8));
-                    for (int i = 0; i < list.length(); i++) remote.add(list.getJSONObject(i).getString("name"));
+                    for (int i = 0; i < list.length(); i++) {
+                        JSONObject entry = list.getJSONObject(i);
+                        remote.put(entry.getString("name"), entry.getString("sha"));
+                    }
                 }
             }
             JSONArray names = new JSONArray(json);
@@ -615,7 +633,7 @@ public class MainActivity extends Activity {
                 File file = photoFile("photos", name);
                 String path = repo + "/contents/photos/" + name;
                 try {
-                    if (file.exists() && !remote.contains(name)) {
+                    if (file.exists() && !remote.containsKey(name)) {
                         JSONObject body = new JSONObject()
                                 .put("message", "Add a recipe photo")
                                 .put("content", Base64.getEncoder().encodeToString(Files.readAllBytes(file.toPath())));
@@ -627,7 +645,7 @@ public class MainActivity extends Activity {
                         }
                         int result = put.getResponseCode();
                         if (result != 200) expect(result, 201);
-                    } else if (!file.exists() && remote.contains(name)) {
+                    } else if (!file.exists() && remote.containsKey(name)) {
                         HttpURLConnection get = github(path, token, "application/vnd.github.raw+json");
                         expect(get.getResponseCode(), 200);
                         try (InputStream in = get.getInputStream()) {
@@ -642,6 +660,19 @@ public class MainActivity extends Activity {
                 } catch (IOException e) {
                     problem = e.getMessage();
                 }
+            }
+            Set<String> wanted = new HashSet<>();
+            for (int i = 0; i < names.length(); i++) wanted.add(names.getString(i));
+            for (Map.Entry<String, String> old : remote.entrySet()) {
+                if (!old.getKey().matches(PHOTO_NAME) || wanted.contains(old.getKey())) continue;
+                HttpURLConnection delete = github(repo + "/contents/photos/" + old.getKey(), token, "application/vnd.github+json");
+                delete.setRequestMethod("DELETE");
+                delete.setDoOutput(true);
+                try (OutputStream out = delete.getOutputStream()) {
+                    out.write(new JSONObject().put("message", "Remove an unused photo").put("sha", old.getValue())
+                            .toString().getBytes(StandardCharsets.UTF_8));
+                }
+                expect(delete.getResponseCode(), 200);
             }
         } catch (Exception e) {
             problem = String.valueOf(e.getMessage());
@@ -819,6 +850,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncPhotos(String repo, String token, String names) {
             new Thread(() -> MainActivity.this.syncPhotos(repo, token, names)).start();
+        }
+
+        @JavascriptInterface
+        public void remind(String hour) {
+            if (!hour.matches("|[0-9]|1[0-9]|2[0-3]")) return;
+            // Saved straight away, so the page shows the new choice.
+            getSharedPreferences("sync", MODE_PRIVATE).edit().putString("remind", hour).commit();
+            Reminder.schedule(MainActivity.this);
+            if (!hour.isEmpty() && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+            }
         }
 
         @JavascriptInterface

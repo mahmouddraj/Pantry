@@ -4,7 +4,8 @@ const app = (() => {
   let recipes = [];
   let broken = stored === null;
   let tombstones = [];
-  // Planned meals are kept and synced alongside the recipes.
+  // Planned meals are kept and synced alongside the recipes. Shopping ticks, extra
+  // items and shared settings travel with them, marked with `of`.
   let plan = [];
   const isMeal = r => r.kind === 'meal';
   try {
@@ -109,7 +110,7 @@ const app = (() => {
     const before = new Set(plan);
     const meals = next.map(m => (before.has(m) ? m : { ...m, updatedAt: now }));
     const ids = new Set(meals.map(m => m.id));
-    const dead = [...tombstones, ...plan.filter(m => !ids.has(m.id)).map(m => ({ id: m.id, deleted: true, updatedAt: now }))];
+    const dead = [...tombstones.filter(t => !ids.has(t.id)), ...plan.filter(m => !ids.has(m.id)).map(m => ({ id: m.id, deleted: true, updatedAt: now }))];
     if (!write(recipes, dead, meals)) return false;
     syncSoon();
     return true;
@@ -145,8 +146,9 @@ const app = (() => {
 
   const synced = () => {
     conflicts = 0;
+    // Also removes photos that no recipe uses any more.
     const photos = recipes.map(r => r.photo).filter(Boolean);
-    if (photos.length) Native.syncPhotos(setting('repo'), setting('token'), JSON.stringify(photos));
+    Native.syncPhotos?.(setting('repo'), setting('token'), JSON.stringify(photos));
     syncDone('Synced at ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }));
   };
 
@@ -179,6 +181,7 @@ const app = (() => {
       el('div', { className: 'panel' }, el('h3', { textContent: 'Sync' }),
         field('Private repo (owner/name)', repo),
         field('GitHub token', token),
+        setting('token') && setting('tokenExpiry') && el('p', { className: 'meta', textContent: 'Token expires ' + date(setting('tokenExpiry').slice(0, 10)) }),
         el('p', { className: 'meta', id: 'sync', textContent: syncNote || (setting('repo') ? 'Ready' : 'Not set up') }),
         button('Save and sync', () => {
           const name = repo.value.trim();
@@ -229,10 +232,21 @@ const app = (() => {
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
-  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner]].map(([name, go]) =>
+  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner], ['Shop', shopping]].map(([name, go]) =>
     el('button', { textContent: name, className: name === active ? 'active' : '', onclick: go })));
 
   const leave = () => (origin === 'plan' ? planner() : home());
+
+  // Days left before the sync token stops working.
+  function tokenDays() {
+    const end = Date.parse((setting('tokenExpiry') || '').slice(0, 10));
+    return setting('token') && end ? Math.ceil((end - Date.now()) / 86400000) : null;
+  }
+  const tokenWarning = () => {
+    const days = tokenDays();
+    return days !== null && days <= 14 && el('button', { className: 'warning', onclick: settings,
+      textContent: (days > 0 ? 'Your sync token expires in ' + days + (days === 1 ? ' day' : ' days') : 'Your sync token has expired') + '. Tap to replace it.' });
+  };
 
   function home() {
     origin = 'list';
@@ -271,6 +285,7 @@ const app = (() => {
     header.append(iconButton('more', 'Settings', settings));
     show('list', header,
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
+      tokenWarning(),
       el('div', { className: 'search' }, search, iconButton('filter', 'Filter', () => filterSheet(tagged, draw))),
       courses, active, results,
       el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'),
@@ -558,12 +573,59 @@ const app = (() => {
   // Older versions expect every record to have a title and two lists.
   const meal = (date, recipe, title) => ({
     id: uid(), kind: 'meal', date, recipeId: recipe?.id || '', title: recipe?.title || title,
-    servings: parseInt(recipe?.servings, 10) || 0, ingredients: [], steps: []
+    servings: recipe ? household() || parseInt(recipe.servings, 10) || 0 : 0, ingredients: [], steps: []
   });
+  const meals = () => plan.filter(m => !m.of);
+  const shared = (name, fallback) => plan.find(m => m.id === 'setting-' + name)?.value ?? fallback;
+  const record = (id, of, fields) => ({ id, kind: 'meal', of, title: '', ingredients: [], steps: [], ...fields });
+  // Replaces any record with the same id.
+  const put = (list, next) => [...list.filter(m => m.id !== next.id), next];
+  const share = (name, value) => savePlan(put(plan, record('setting-' + name, 'setting', { value })));
+  const household = () => shared('household', 0);
+  const cookingDays = () => shared('days', [0, 1, 2, 3, 4, 5, 6]);
   const recipeOf = m => recipes.find(r => r.id === m.recipeId);
 
   // Closing a sheet over the plan redraws it, so changes show.
-  const dismiss = () => (view === 'plan' ? planner(true) : closeSheet());
+  const redraw = () => {
+    if (view === 'plan') planner(true);
+    else if (view === 'shop') shopping(true);
+    else if (view === 'list') home();
+  };
+  const dismiss = () => (view === 'plan' || view === 'shop' ? redraw() : closeSheet());
+
+  function setHousehold(value) {
+    const today = Plan.key(new Date());
+    // Meals from today on change to match.
+    const next = plan.map(m => {
+      const r = !m.of && m.date >= today && recipeOf(m);
+      return r ? { ...m, servings: value || parseInt(r.servings, 10) || 0 } : m;
+    });
+    return savePlan(put(next, record('setting-household', 'setting', { value })));
+  }
+
+  function planSettings() {
+    const people = el('b');
+    const days = el('div', { className: 'chips' });
+    const reminders = el('div', { className: 'chips' });
+    function draw() {
+      people.textContent = household() || 'Recipe';
+      days.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(n => chip(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][n], cookingDays().includes(n), () => {
+        share('days', cookingDays().includes(n) ? cookingDays().filter(d => d !== n) : [...cookingDays(), n]);
+        draw();
+      })));
+      reminders.replaceChildren(...[['Off', ''], ['7 am', '7'], ['12 pm', '12'], ['3 pm', '15']].map(([label, hour]) =>
+        chip(label, setting('remind') === hour, () => { Native.remind?.(hour); draw(); })));
+    }
+    const step = by => { setHousehold(Math.max(0, Math.min(20, household() + by))); draw(); };
+    draw();
+    sheetOf('Plan settings',
+      el('div', { className: 'made' }, el('span', { textContent: 'Cooking for' }),
+        el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), people, button('+', () => step(1), 'step'))),
+      el('h3', { textContent: 'Plan dinners on' }), days,
+      el('h3', { textContent: 'Remind me what’s for dinner' }), reminders,
+      el('p', { className: 'meta', textContent: 'The reminder is for this phone only.' }),
+      button('Done', dismiss));
+  }
 
   function sheetOf(title, ...nodes) {
     closeSheet();
@@ -623,9 +685,9 @@ const app = (() => {
   // Fills the empty days from today on with dinners.
   function fillWeek(days) {
     const today = Plan.key(new Date());
-    const empty = days.filter(d => d >= today && !plan.some(m => m.date === d));
-    if (!empty.length) return alert('Every day left in this week has a meal. Remove one to get a new suggestion.');
-    const mains = recipes.filter(r => Recipe.classify(r).course === 'Main');
+    const empty = days.filter(d => d >= today && cookingDays().includes(Plan.parse(d).getDay()) && !plan.some(m => m.date === d));
+    if (!empty.length) return alert('Every cooking day left in this week has a meal. Remove one to get a new suggestion.');
+    const mains = recipes.filter(Recipe.isDinner);
     if (!mains.length) return alert('Add some main meals first. Only recipes marked Main are suggested.');
     const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
     const picks = Plan.suggest(empty, mains, new Set(empty.filter(d => Plan.busy(events, d))),
@@ -657,6 +719,7 @@ const app = (() => {
           onclick: () => { weekOf = today; planner(); } }),
         iconButton('back', 'Next week', move(7), 'icon flip')),
       button('Plan my week', () => fillWeek(days)),
+      button('Plan settings', planSettings, 'text'),
       !connected && button('Use my calendar', () => loadEvents(days, true), 'tonal'),
       calendarNote && el('p', { className: 'meta', textContent: calendarNote }),
       ...days.map(day => {
@@ -677,6 +740,70 @@ const app = (() => {
       navigation('Plan'));
     window.scrollTo(0, at);
     if (connected && eventsFor !== from) loadEvents(days, false);
+  }
+
+  const staples = () => shared('staples', Shopping.STAPLES);
+
+  function shopping(keepScroll) {
+    const at = keepScroll === true ? window.scrollY : 0;
+    origin = 'shop';
+    const days = Plan.week(weekOf);
+    const short = { day: 'numeric', month: 'short' };
+    const move = by => () => { weekOf = Plan.addDays(days[0], by); shopping(); };
+    const list = Shopping.build(meals().filter(m => m.date >= days[0] && m.date <= days[6]), recipes);
+    const have = list.filter(i => staples().includes(i.key));
+    const need = list.filter(i => !staples().includes(i.key));
+    const extras = plan.filter(m => m.of === 'item').sort((a, b) => a.id.localeCompare(b.id));
+    const tickId = item => 'tick-' + days[0] + '-' + item.key;
+    // A tick lapses if the amount needed has since changed.
+    const ticked = item => plan.some(m => m.id === tickId(item) && m.done && m.amount === item.amount);
+    const change = next => { if (savePlan(next)) shopping(true); };
+
+    const row = (label, note, done, toggle, search, action) => {
+      const box = el('input', { type: 'checkbox', checked: done, onchange: () => toggle(box.checked) });
+      return el('div', { className: done ? 'buy done' : 'buy' },
+        el('label', {}, box, el('span', {}, ...label, note && el('small', { textContent: note }))),
+        action, el('a', { className: 'coles', href: Shopping.colesLink(search), textContent: 'Coles', ariaLabel: 'Find ' + search + ' at Coles' }));
+    };
+    const small = (text, onclick, label) => el('button', { className: 'link', textContent: text, onclick, ariaLabel: label });
+
+    const input = el('input', { placeholder: 'Add an item, e.g. coffee', enterKeyHint: 'done' });
+    const add = () => {
+      const title = input.value.trim();
+      if (title) change([...plan, record('item-' + uid(), 'item', { title, done: false })]);
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') add(); };
+
+    const itemRow = i => row([el('b', { textContent: i.amount ? i.amount + ' ' : '' }), i.name], i.recipes.join(', '), ticked(i),
+      done => {
+        // Old weeks' ticks are no longer needed.
+        const cut = Plan.addDays(days[0], -56);
+        change(put(plan.filter(m => m.of !== 'tick' || m.week >= cut), record(tickId(i), 'tick', { week: days[0], done, amount: i.amount })));
+      }, i.name, small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name));
+
+    const groups = Shopping.ORDER.map(a => [a, need.filter(i => i.aisle === a)]).filter(([, items]) => items.length);
+    const text = () => [...extras.filter(e => !e.done).map(e => e.title),
+      ...need.filter(i => !ticked(i)).map(i => [i.amount, i.name].filter(Boolean).join(' '))].join('\n');
+
+    show('shop', appBar('Shopping list'),
+      el('div', { className: 'week' },
+        iconButton('back', 'Previous week', move(-7)),
+        el('button', { className: 'link', textContent: dayName(days[0], short) + ' – ' + dayName(days[6], short),
+          onclick: () => { weekOf = Plan.key(new Date()); shopping(); } }),
+        iconButton('back', 'Next week', move(7), 'icon flip')),
+      el('div', { className: 'search' }, input, iconButton('add', 'Add item', add)),
+      extras.length && section('My items', ...extras.map(e => row([e.title], '', e.done,
+        done => change(plan.map(m => (m.id === e.id ? { ...e, done } : m))), e.title,
+        small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title)))),
+      ...groups.map(([name, items]) => section(name, ...items.map(itemRow))),
+      !list.length && el('p', { className: 'meta empty', textContent: 'Plan some meals for this week and their ingredients appear here.' }),
+      have.length && el('details', { className: 'panel' }, el('summary', { textContent: 'Already have (' + have.length + ')' }),
+        ...have.map(i => el('div', { className: 'buy' }, el('span', { textContent: i.name }),
+          small('Need it', () => share('staples', staples().filter(k => k !== i.key)) && shopping(true))))),
+      (need.length > 0 || extras.length > 0) && button('Share list', () => Native.share(text()), 'tonal'),
+      extras.some(e => e.done) && button('Clear ticked items of mine', () => change(plan.filter(m => m.of !== 'item' || !m.done)), 'text'),
+      navigation('Shop'));
+    window.scrollTo(0, at);
   }
 
   home();
@@ -700,6 +827,10 @@ const app = (() => {
       }
       if (view === 'plan' && !document.querySelector('.scrim')) planner(true);
     },
+    reminderSet(problem) {
+      if (problem) alert(problem);
+      if (document.querySelector('.sheet')) planSettings();
+    },
     calendarAllowed(answer) {
       Native.setSetting('calendar', answer === 'yes' ? 'on' : '');
       calendarNote = answer === 'yes' ? '' : 'To use your calendar, allow Calendar for Pantry in Android Settings → Apps → Pantry → Permissions.';
@@ -716,10 +847,7 @@ const app = (() => {
       if (!Sync.same(merged, local)) {
         const live = merged.filter(r => !r.deleted);
         if (!write(live.filter(r => !isMeal(r)), merged.filter(r => r.deleted), live.filter(isMeal))) return syncDone("Couldn't save");
-        if (!document.querySelector('.scrim')) {
-          if (view === 'list') home();
-          if (view === 'plan') planner(true);
-        }
+        if (!document.querySelector('.scrim')) redraw();
       }
       if (Sync.same(merged, remote)) return synced();
       Native.push(setting('repo'), setting('token'), JSON.stringify(merged), sha);
@@ -800,8 +928,8 @@ const app = (() => {
         Array.isArray(r.ingredients) && Array.isArray(r.steps);
       if (!Array.isArray(incoming) || !incoming.every(valid)) return alert("That isn't a Pantry backup.");
       const ids = new Set(incoming.map(r => r.id));
-      const meals = incoming.filter(isMeal);
-      if (meals.length && !savePlan([...plan.filter(m => !ids.has(m.id)), ...meals])) return;
+      const planned = incoming.filter(isMeal);
+      if (planned.length && !savePlan([...plan.filter(m => !ids.has(m.id)), ...planned])) return;
       if (persist([...recipes.filter(r => !ids.has(r.id)), ...incoming.filter(r => !isMeal(r))])) home();
     },
     back() {

@@ -120,3 +120,14 @@ body.plan main { padding-bottom: 88px; }
 .pick small { flex: none; color: var(--muted); }
 .pick.note { color: var(--primary); }
 .stepper { display: flex; align-items: center; gap: 12px; }
+/* Shopping list. */
+.buy { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.buy:last-child { border-bottom: 0; }
+.buy label, .buy > span { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: flex-start; padding: 10px 0; }
+.buy input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--primary); }
+.buy small { display: block; color: var(--muted); font-size: 12px; }
+.buy.done label { text-decoration: line-through; color: var(--outline); }
+.coles { flex: none; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; text-decoration: none; }
+summary { cursor: pointer; color: var(--primary); font-weight: 500; }
+.warning { width: 100%; margin-bottom: 12px; padding: 12px 16px; border-radius: 12px; text-align: left; background: #ffe0b2; color: #5a3600; }
+body.shop main { padding-bottom: 88px; }
