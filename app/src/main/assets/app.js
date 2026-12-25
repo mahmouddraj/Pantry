@@ -684,6 +684,12 @@ const app = (() => {
       button('Remove', () => { if (savePlan(plan.filter(x => x.id !== m.id))) planner(); }, 'text'));
   }
 
+  // Vegetarian two nights running is fine.
+  const protein = r => {
+    const { type } = Recipe.classify(r);
+    return type === 'Vegetarian' ? '' : type;
+  };
+
   // Fills the empty days from today on with dinners.
   function fillWeek(days) {
     const today = Plan.key(new Date());
@@ -693,7 +699,8 @@ const app = (() => {
     if (!mains.length) return alert('Add some main meals first. Only recipes marked Main are suggested.');
     const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
     const picks = Plan.suggest(empty, mains, new Set(empty.filter(d => Plan.busy(events, d))),
-      chosen(days[0], days[6]), chosen(Plan.addDays(days[0], -7), Plan.addDays(days[0], -1)), today);
+      chosen(days[0], days[6]), chosen(Plan.addDays(days[0], -7), Plan.addDays(days[0], -1)), today,
+      Math.random, protein, Object.fromEntries(meals().filter(recipeOf).map(m => [m.date, protein(recipeOf(m))])));
     const added = Object.entries(picks).map(([day, r]) => meal(day, r));
     if (!savePlan([...plan, ...added])) return;
     planner();
@@ -786,13 +793,15 @@ const app = (() => {
     // Steps through what's left on the Coles website, starting at the tapped item.
     function shop(startId) {
       const all = [
-        ...extras.map(e => ({ id: e.id, name: e.title, amount: '', done: e.done, tick: () => tickExtra(e.id, true) })),
-        ...need.map(i => ({ id: tickId(i), name: i.name, amount: i.amount, done: ticked(i), tick: () => tick(i, true) }))
+        ...extras.map(e => ({ id: e.id, key: e.title.toLowerCase(), name: e.title, amount: '', done: e.done, tick: () => tickExtra(e.id, true) })),
+        ...need.map(i => ({ id: tickId(i), key: i.key, name: i.name, amount: i.amount, done: ticked(i), tick: () => tick(i, true) }))
       ];
       const queue = all.filter(x => !x.done || x.id === startId);
       if (!queue.length) return alert('Everything is ticked off.');
-      colesTicks = new Map(queue.map(x => [x.id, x.tick]));
-      Native.coles(JSON.stringify(queue.map(x => ({ id: x.id, name: x.name, amount: x.amount, url: Shopping.colesLink(x.name) }))),
+      colesTicks = new Map(queue.map(x => [x.id, x]));
+      const usual = x => plan.find(m => m.id === 'product-' + x.key)?.value;
+      Native.coles(JSON.stringify(queue.map(x => ({ id: x.id, name: x.name, amount: x.amount,
+        url: usual(x) || Shopping.colesLink(x.name), search: Shopping.colesLink(x.name) }))),
         Math.max(0, queue.findIndex(x => x.id === startId)));
     }
 
@@ -846,8 +855,14 @@ const app = (() => {
       }
       if (view === 'plan' && !document.querySelector('.scrim')) planner(true);
     },
-    colesAdded(id) {
-      colesTicks.get(id)?.();
+    colesAdded(id, product) {
+      const item = colesTicks.get(id);
+      if (!item) return;
+      item.tick();
+      const known = 'product-' + item.key;
+      if (Shopping.isProduct(product) && plan.find(m => m.id === known)?.value !== product) {
+        savePlan(put(plan, record(known, 'product', { value: product })));
+      }
     },
     reminderSet(problem) {
       if (problem) alert(problem);

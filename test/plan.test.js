@@ -26,3 +26,9 @@ test("repeats last week's dinner only when there is nothing else", () => {
   assert.strictEqual(one([{ id: 'a', favourite: true }, { id: 'b' }], ['a']).id, 'b');
   assert.strictEqual(one([{ id: 'a' }], ['a']).id, 'a');
 });
+
+test('avoids the same protein two nights running', () => {
+  const recipes = [{ id: 'a', type: 'Beef', favourite: true }, { id: 'b', type: 'Beef', favourite: true }, { id: 'c', type: 'Fish' }];
+  const picks = suggest(['2026-12-28', '2026-12-29'], recipes, new Set(), [], [], '2026-12-25', () => 0, r => r.type, { '2026-12-27': 'Beef' });
+  assert.deepStrictEqual([picks['2026-12-28'].id, picks['2026-12-29'].type], ['c', 'Beef']);
+});

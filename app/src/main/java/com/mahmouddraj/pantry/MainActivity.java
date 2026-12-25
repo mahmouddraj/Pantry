@@ -866,7 +866,7 @@ public class MainActivity extends Activity {
                 if (coles != null) return;
                 try {
                     coles = new ColesShop(MainActivity.this, items, start,
-                            id -> call("app.colesAdded", id), () -> coles = null);
+                            (id, product) -> call("app.colesAdded", id, product), () -> coles = null);
                     root.addView(coles.view);
                 } catch (org.json.JSONException e) {
                     toast("Couldn't open Coles");

@@ -27,7 +27,8 @@
 
   // Picks a different dinner for each day: quick ones for busy days,
   // leaning towards favourites, good ratings and things not made lately.
-  function suggest(days, recipes, busyDays, taken, recent, today, random = Math.random) {
+  function suggest(days, recipes, busyDays, taken, recent, today, random = Math.random, typeOf = () => '', planned = {}) {
+    const types = { ...planned };
     const used = new Set(taken);
     const lastWeek = new Set(recent);
     const picks = {};
@@ -45,10 +46,15 @@
       // Skip last week's dinners, unless there's nothing else.
       const fresh = pool.filter(r => !lastWeek.has(r.id));
       if (fresh.length) pool = fresh;
+      // Try not to have the same protein two nights running.
+      const beside = [types[addDays(day, -1)], types[addDays(day, 1)]];
+      const varied = pool.filter(r => !typeOf(r) || !beside.includes(typeOf(r)));
+      if (varied.length) pool = varied;
       const best = pool.map(r => [score(r), r]).sort((a, b) => b[0] - a[0])[0];
       if (!best) continue;
       picks[day] = best[1];
       used.add(best[1].id);
+      types[day] = typeOf(best[1]);
     }
     return picks;
   }

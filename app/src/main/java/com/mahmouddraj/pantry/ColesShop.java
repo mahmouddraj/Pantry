@@ -21,8 +21,9 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /**
  * The Coles website inside Pantry, stepping through the shopping list. The person signs in and adds
@@ -30,18 +31,32 @@ import java.util.function.Consumer;
  */
 final class ColesShop {
     private static final int GREEN = 0xFF2F6B4F;
+    // Notes which product's Add button was last tapped. It only reads the page.
+    private static final String WATCH = "(function(){if(window.pantryWatch)return;window.pantryWatch=1;"
+            + "document.addEventListener('click',function(e){"
+            + "var b=e.target.closest&&e.target.closest('button');"
+            + "if(!b||!/add|\\+/i.test((b.getAttribute('aria-label')||'')+' '+b.textContent+' '+(b.getAttribute('data-testid')||'')))return;"
+            + "for(var n=b;n&&n!==document.body;n=n.parentElement){"
+            + "var links=n.querySelectorAll('a[href*=\"/product/\"]');"
+            + "if(links.length){var found=new Set([].map.call(links,function(a){return a.href.split('?')[0]}));"
+            + "if(found.size===1)window.pantryPick=found.values().next().value;return;}}},true);})()";
+    // On a product's own page that's the one. In search results it's the one added.
+    private static final String PICKED = "location.pathname.indexOf('/product/')===0"
+            + "?location.origin+location.pathname:(window.pantryPick||'')";
 
     private final Activity activity;
     private final JSONArray items;
-    private final Consumer<String> added;
+    private final BiConsumer<String, String> added;
     private final Runnable closed;
     final LinearLayout view;
     private final WebView web;
     private final TextView name;
     private final TextView detail;
+    private final Button search;
+    private boolean saving;
     private int at;
 
-    ColesShop(Activity activity, String json, int start, Consumer<String> added, Runnable closed) throws JSONException {
+    ColesShop(Activity activity, String json, int start, BiConsumer<String, String> added, Runnable closed) throws JSONException {
         this.activity = activity;
         this.added = added;
         this.closed = closed;
@@ -63,6 +78,9 @@ final class ColesShop {
         titles.addView(name);
         titles.addView(detail);
         top.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // For when the usual product is sold out, or you want a different one.
+        search = button("Search", v -> open(items.optJSONObject(at).optString("search")));
+        top.addView(search);
         view.addView(top);
 
         ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
@@ -76,6 +94,11 @@ final class ColesShop {
         // Keeps you signed in between visits.
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(WATCH, null);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 return !"https".equals(request.getUrl().getScheme());
@@ -93,14 +116,29 @@ final class ColesShop {
         LinearLayout bottom = bar();
         bottom.addView(button("Previous", v -> go(at - 1)), share(1));
         bottom.addView(button("Skip", v -> go(at + 1)), share(1));
-        bottom.addView(button("Added \u2713 Next", v -> {
-            added.accept(items.optJSONObject(at).optString("id"));
-            go(at + 1);
-        }), share(2));
+        bottom.addView(button("Added \u2713 Next", v -> markAdded()), share(2));
         view.addView(bottom);
 
         at = Math.max(0, Math.min(start, items.length() - 1));
         load();
+    }
+
+    private void markAdded() {
+        if (saving) return;
+        saving = true;
+        String id = items.optJSONObject(at).optString("id");
+        web.evaluateJavascript(PICKED, result -> {
+            saving = false;
+            String product = "";
+            try {
+                Object value = new JSONTokener(result).nextValue();
+                if (value instanceof String) product = (String) value;
+            } catch (JSONException e) {
+                // Nothing to remember.
+            }
+            added.accept(id, product);
+            go(at + 1);
+        });
     }
 
     private void go(int next) {
@@ -117,8 +155,15 @@ final class ColesShop {
         JSONObject item = items.optJSONObject(at);
         name.setText(item.optString("name"));
         String amount = item.optString("amount");
-        detail.setText((at + 1) + " of " + items.length() + (amount.isEmpty() ? "" : " \u00b7 need " + amount));
-        Uri address = Uri.parse(item.optString("url"));
+        boolean usual = !item.optString("url").equals(item.optString("search"));
+        detail.setText((at + 1) + " of " + items.length() + (amount.isEmpty() ? "" : " \u00b7 need " + amount)
+                + (usual ? " \u00b7 your usual" : ""));
+        search.setVisibility(usual ? View.VISIBLE : View.GONE);
+        open(item.optString("url"));
+    }
+
+    private void open(String link) {
+        Uri address = Uri.parse(link);
         if ("https".equals(address.getScheme()) && "www.coles.com.au".equals(address.getHost())) {
             web.loadUrl(address.toString());
         }

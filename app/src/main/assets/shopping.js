@@ -84,9 +84,11 @@
   }
 
   const colesLink = name => 'https://www.coles.com.au/search/products?q=' + encodeURIComponent(name);
+  // Only a Coles product page is worth remembering.
+  const isProduct = url => /^https:\/\/www\.coles\.com\.au\/product\/[\w.%-]+$/.test(url || '');
   const STAPLES = ['salt', 'pepper', 'black pepper', 'salt and pepper', 'salt and black pepper'];
 
-  const api = { parse, build, aisle, colesLink, STAPLES, ORDER };
+  const api = { parse, build, aisle, colesLink, isProduct, STAPLES, ORDER };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Shopping = api;
 })(this);
