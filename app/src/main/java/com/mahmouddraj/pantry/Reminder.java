@@ -53,6 +53,7 @@ public class Reminder extends BroadcastReceiver {
             for (int i = 0; i < records.length(); i++) {
                 JSONObject record = records.getJSONObject(i);
                 if ("meal".equals(record.optString("kind")) && !record.has("of") && !record.optBoolean("deleted")
+                        && !record.optBoolean("lunch")
                         && today.equals(record.optString("date"))) {
                     dinners.add(record.optString("title"));
                 }
