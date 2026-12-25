@@ -9,6 +9,11 @@ import android.content.pm.PackageInstaller;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.provider.AlarmClock;
+import android.provider.CalendarContract;
+import android.Manifest;
+import android.content.ContentUris;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
@@ -69,6 +74,7 @@ public class MainActivity extends Activity {
     private static final int MAX_PAGES = 10;
     private static final int RECIPE_CAMERA = 5;
     private static final int RECIPE_PICK = 6;
+    private static final int CALENDAR = 7;
     private static final int PHOTO_SIZE = 1280;
     private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
     private final AtomicBoolean syncingPhotos = new AtomicBoolean();
@@ -480,6 +486,44 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Events are only read to show the plan. They're never saved or uploaded.
+    private void readCalendar(String from, String to) {
+        try {
+            Uri.Builder uri = CalendarContract.Instances.CONTENT_URI.buildUpon();
+            ContentUris.appendId(uri, Long.parseLong(from));
+            ContentUris.appendId(uri, Long.parseLong(to));
+            String[] columns = {CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
+                    CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
+                    CalendarContract.Instances.AVAILABILITY};
+            String shown = CalendarContract.Instances.VISIBLE + "=1 AND "
+                    + CalendarContract.Instances.SELF_ATTENDEE_STATUS + "!="
+                    + CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED;
+            JSONArray events = new JSONArray();
+            try (Cursor c = getContentResolver().query(uri.build(), columns, shown, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    events.put(new JSONObject()
+                            .put("title", c.isNull(0) ? "Busy" : c.getString(0))
+                            .put("begin", c.getLong(1))
+                            .put("end", c.getLong(2))
+                            .put("allDay", c.getInt(3) == 1)
+                            .put("free", c.getInt(4) == CalendarContract.Events.AVAILABILITY_FREE));
+                }
+            }
+            call("app.events", from, events.toString(), null);
+        } catch (Exception e) {
+            call("app.events", from, null, String.valueOf(e.getMessage()));
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == CALENDAR) {
+            boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            call("app.calendarAllowed", granted ? "yes" : "no");
+        }
+    }
+
     private File photoFile(String folder, String name) {
         File directory = new File(getFilesDir(), folder);
         directory.mkdirs();
@@ -775,6 +819,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncPhotos(String repo, String token, String names) {
             new Thread(() -> MainActivity.this.syncPhotos(repo, token, names)).start();
+        }
+
+        @JavascriptInterface
+        public void calendar(String from, String to, boolean ask) {
+            if (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
+                if (ask) call("app.calendarAllowed", "yes");
+                else new Thread(() -> readCalendar(from, to)).start();
+            } else if (ask) {
+                runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.READ_CALENDAR}, CALENDAR));
+            } else {
+                call("app.events", from, null, "denied");
+            }
         }
 
         @JavascriptInterface

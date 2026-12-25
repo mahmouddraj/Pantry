@@ -1,0 +1,28 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { week, addDays, eventsOn, busy, suggest } = require('../app/src/main/assets/plan.js');
+const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime();
+
+test('weeks start on Monday', () => {
+  assert.deepStrictEqual([week('2026-12-27')[0], week('2026-12-28')[0], addDays('2026-12-31', 1)], ['2026-12-21', '2026-12-28', '2027-01-01']);
+});
+
+test('only evening commitments make a day busy', () => {
+  assert.ok(busy([{ begin: at(28, 18), end: at(28, 19) }], '2026-12-28'));
+  assert.ok(!busy([{ begin: at(28, 9), end: at(28, 17, 30) }], '2026-12-28'));
+  assert.ok(!busy([{ begin: at(28, 18), end: at(28, 19), free: true }], '2026-12-28'));
+  const holiday = [{ begin: Date.UTC(2026, 11, 28), end: Date.UTC(2026, 11, 29), allDay: true }];
+  assert.deepStrictEqual([eventsOn(holiday, '2026-12-28').length, eventsOn(holiday, '2026-12-29').length], [1, 0]);
+});
+
+test('busy days get quick recipes and nothing repeats', () => {
+  const recipes = [{ id: 'slow', minutes: 120, favourite: true, rating: 5 }, { id: 'fast', minutes: 20 }];
+  const picks = suggest(['2026-12-28', '2026-12-29', '2026-12-30'], recipes, new Set(['2026-12-29']), [], [], '2026-12-25', () => 0);
+  assert.deepStrictEqual(Object.entries(picks).map(([d, r]) => d.slice(8) + r.id).sort(), ['28slow', '29fast']);
+});
+
+test("repeats last week's dinner only when there is nothing else", () => {
+  const one = (recipes, recent) => suggest(['2026-12-28'], recipes, new Set(), [], recent, '2026-12-25', () => 0)['2026-12-28'];
+  assert.strictEqual(one([{ id: 'a', favourite: true }, { id: 'b' }], ['a']).id, 'b');
+  assert.strictEqual(one([{ id: 'a' }], ['a']).id, 'a');
+});

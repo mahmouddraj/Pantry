@@ -4,10 +4,14 @@ const app = (() => {
   let recipes = [];
   let broken = stored === null;
   let tombstones = [];
+  // Planned meals are kept and synced alongside the recipes.
+  let plan = [];
+  const isMeal = r => r.kind === 'meal';
   try {
     if (!broken) {
       const all = JSON.parse(stored);
-      recipes = all.filter(r => !r.deleted);
+      recipes = all.filter(r => !r.deleted && !isMeal(r));
+      plan = all.filter(r => !r.deleted && isMeal(r));
       tombstones = all.filter(r => r.deleted);
     }
   } catch { broken = true; }
@@ -30,6 +34,11 @@ const app = (() => {
   let quickOnly = false;
   let favouritesOnly = false;
   let onPhoto = null;
+  let weekOf = Plan.key(new Date());
+  let events = [];
+  let eventsFor = '';
+  let calendarNote = '';
+  let origin = 'list';
 
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
@@ -68,13 +77,14 @@ const app = (() => {
     window.scrollTo(0, 0);
   }
 
-  function write(live, dead) {
-    if (broken || !Native.save(JSON.stringify([...live, ...dead]))) {
+  function write(live, dead, meals = plan) {
+    if (broken || !Native.save(JSON.stringify([...live, ...meals, ...dead]))) {
       alert("Couldn't save. Nothing was changed.");
       return false;
     }
     recipes = live;
     tombstones = dead;
+    plan = meals;
     return true;
   }
 
@@ -90,6 +100,17 @@ const app = (() => {
       ...recipes.filter(r => !ids.has(r.id)).map(r => ({ id: r.id, deleted: true, updatedAt: now }))
     ];
     if (!write(live, dead)) return false;
+    syncSoon();
+    return true;
+  }
+
+  function savePlan(next) {
+    const now = Date.now();
+    const before = new Set(plan);
+    const meals = next.map(m => (before.has(m) ? m : { ...m, updatedAt: now }));
+    const ids = new Set(meals.map(m => m.id));
+    const dead = [...tombstones, ...plan.filter(m => !ids.has(m.id)).map(m => ({ id: m.id, deleted: true, updatedAt: now }))];
+    if (!write(recipes, dead, meals)) return false;
     syncSoon();
     return true;
   }
@@ -167,7 +188,7 @@ const app = (() => {
           if (name) syncNow(); else syncStatus('Sync is off');
         }, 'tonal')),
       el('div', { className: 'panel' }, el('h3', { textContent: 'Your recipes' }),
-        button('Back up recipes', () => Native.exportBackup(JSON.stringify(recipes)), 'tonal'),
+        button('Back up recipes', () => Native.exportBackup(JSON.stringify([...recipes, ...plan])), 'tonal'),
         button('Restore from backup', () => Native.importBackup(), 'tonal')),
       el('div', { className: 'panel' }, el('h3', { textContent: 'App' }),
         el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() }),
@@ -208,7 +229,13 @@ const app = (() => {
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
+  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner]].map(([name, go]) =>
+    el('button', { textContent: name, className: name === active ? 'active' : '', onclick: go })));
+
+  const leave = () => (origin === 'plan' ? planner() : home());
+
   function home() {
+    origin = 'list';
     const search = el('input', { type: 'search', placeholder: 'Search recipes', value: query });
     const courses = el('div', { className: 'chips scroll' });
     const active = el('div', { className: 'chips' });
@@ -246,7 +273,8 @@ const app = (() => {
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
       el('div', { className: 'search' }, search, iconButton('filter', 'Filter', () => filterSheet(tagged, draw))),
       courses, active, results,
-      el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'));
+      el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'),
+      navigation('Recipes'));
     draw();
   }
 
@@ -370,7 +398,7 @@ const app = (() => {
         r.nutrition?.length && el('section', { className: 'panel' }, el('h3', { textContent: 'Nutrition per serving' }),
           el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => [el('dt', { textContent: label }), el('dd', { textContent: amount })]))),
         button('Delete recipe', () => {
-          if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) home();
+          if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) leave();
         }, 'text'))
     };
     const tabs = el('div', { className: 'tabs', role: 'tablist' });
@@ -384,7 +412,7 @@ const app = (() => {
       el('div', { className: photoOf(r) ? 'hero photo' : 'hero' },
         photoOf(r) && picture(photoOf(r)),
         el('div', { className: 'bar' },
-          iconButton('back', 'Back', home, 'icon tonal'),
+          iconButton('back', 'Back', leave, 'icon tonal'),
           el('span', { className: 'space' }),
           heart(r),
           iconButton('share', 'Share', () => Native.share(shareText(r)), 'icon tonal'),
@@ -395,6 +423,7 @@ const app = (() => {
       stars(r),
       stats.length && el('div', { className: 'stats' }, ...stats),
       r.description && el('p', { className: 'description', textContent: r.description, onclick: e => e.currentTarget.classList.toggle('open') }),
+      button('Add to meal plan', () => daySheet(current(r)), 'tonal'),
       tabs, ...Object.values(panels));
     open('Ingredients');
     draw();
@@ -522,21 +551,175 @@ const app = (() => {
     Native.fetch(url);
   }
 
+  const dayName = (day, options = { weekday: 'short', day: 'numeric', month: 'short' }) =>
+    Plan.parse(day).toLocaleDateString('en-AU', options).replace(',', '');
+  const clock = ms => new Date(ms).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+  const uid = () => 'meal-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  // Older versions expect every record to have a title and two lists.
+  const meal = (date, recipe, title) => ({
+    id: uid(), kind: 'meal', date, recipeId: recipe?.id || '', title: recipe?.title || title,
+    servings: parseInt(recipe?.servings, 10) || 0, ingredients: [], steps: []
+  });
+  const recipeOf = m => recipes.find(r => r.id === m.recipeId);
+
+  // Closing a sheet over the plan redraws it, so changes show.
+  const dismiss = () => (view === 'plan' ? planner(true) : closeSheet());
+
+  function sheetOf(title, ...nodes) {
+    closeSheet();
+    const sheet = el('div', { className: 'sheet' }, el('h2', { textContent: title }), ...nodes.filter(Boolean));
+    main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') dismiss(); } }, sheet));
+  }
+
+  function daySheet(r) {
+    const start = Plan.key(new Date());
+    sheetOf('Add to which day?', el('div', { className: 'chips' }, ...Array.from({ length: 14 }, (_, i) => Plan.addDays(start, i)).map(day =>
+      chip(dayName(day), false, () => {
+        if (savePlan([...plan, meal(day, r)])) { closeSheet(); weekOf = day; alert('Added to ' + dayName(day) + '.'); }
+      }))));
+  }
+
+  // Choose a recipe for a day, or type something like "Eating out".
+  function picker(day, replacing) {
+    const search = el('input', { type: 'search', placeholder: 'Search, or type a note' });
+    const list = el('div', { className: 'picks' });
+    const choose = (recipe, title) => {
+      if (savePlan([...plan.filter(m => m !== replacing), meal(day, recipe, title)])) planner();
+    };
+    function draw() {
+      const q = search.value.trim().toLowerCase();
+      const found = recipes.filter(r => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      list.replaceChildren(
+        ...[q && search.value.trim(), !q && 'Leftovers', !q && 'Eating out'].filter(Boolean)
+          .map(title => el('button', { className: 'pick note', textContent: '+ ' + title, onclick: () => choose(null, title) })),
+        ...found.map(r => el('button', { className: 'pick', onclick: () => choose(r) },
+          el('span', { textContent: r.title }), el('small', { textContent: r.minutes ? duration(r.minutes) : '' }))));
+    }
+    search.oninput = draw;
+    sheetOf(dayName(day), el('div', { className: 'search' }, search), list);
+    draw();
+  }
+
+  function mealSheet(m) {
+    const r = recipeOf(m);
+    let serves = m.servings;
+    const size = el('b', { textContent: serves });
+    let entry = m;
+    const step = by => {
+      const next = { ...entry, servings: Math.max(1, serves + by) };
+      if (!savePlan(plan.map(x => (x.id === entry.id ? next : x)))) return;
+      entry = plan.find(x => x.id === next.id);
+      size.textContent = serves = entry.servings;
+    };
+    sheetOf(r?.title || m.title,
+      r && serves > 0 && el('div', { className: 'made' }, el('span', { textContent: 'Serves' }),
+        el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), size, button('+', () => step(1), 'step'))),
+      r && button('View recipe', () => { closeSheet(); detail(r); }),
+      button('Choose something else', () => picker(m.date, entry), 'tonal'),
+      button('Remove', () => { if (savePlan(plan.filter(x => x.id !== m.id))) planner(); }, 'text'));
+  }
+
+  // Fills the empty days from today on with dinners.
+  function fillWeek(days) {
+    const today = Plan.key(new Date());
+    const empty = days.filter(d => d >= today && !plan.some(m => m.date === d));
+    if (!empty.length) return alert('Every day left in this week has a meal. Remove one to get a new suggestion.');
+    const mains = recipes.filter(r => Recipe.classify(r).course === 'Main');
+    if (!mains.length) return alert('Add some main meals first. Only recipes marked Main are suggested.');
+    const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
+    const picks = Plan.suggest(empty, mains, new Set(empty.filter(d => Plan.busy(events, d))),
+      chosen(days[0], days[6]), chosen(Plan.addDays(days[0], -7), Plan.addDays(days[0], -1)), today);
+    const added = Object.entries(picks).map(([day, r]) => meal(day, r));
+    if (!savePlan([...plan, ...added])) return;
+    planner();
+    if (added.length < empty.length) alert('Not enough different mains for every day. Add more recipes, or fill the gaps yourself.');
+  }
+
+  function loadEvents(days, ask) {
+    Native.calendar?.(String(Plan.parse(days[0]).getTime()), String(Plan.parse(Plan.addDays(days[6], 1)).getTime()), ask);
+  }
+
+  function planner(keepScroll) {
+    const at = keepScroll === true ? window.scrollY : 0;
+    origin = 'plan';
+    const days = Plan.week(weekOf);
+    const today = Plan.key(new Date());
+    const from = String(Plan.parse(days[0]).getTime());
+    const connected = setting('calendar') === 'on';
+    const known = eventsFor === from ? events : [];
+    const move = by => () => { weekOf = Plan.addDays(days[0], by); planner(); };
+    const short = { day: 'numeric', month: 'short' };
+    show('plan', appBar('Meal plan'),
+      el('div', { className: 'week' },
+        iconButton('back', 'Previous week', move(-7)),
+        el('button', { className: 'link', textContent: dayName(days[0], short) + ' – ' + dayName(days[6], short),
+          onclick: () => { weekOf = today; planner(); } }),
+        iconButton('back', 'Next week', move(7), 'icon flip')),
+      button('Plan my week', () => fillWeek(days)),
+      !connected && button('Use my calendar', () => loadEvents(days, true), 'tonal'),
+      calendarNote && el('p', { className: 'meta', textContent: calendarNote }),
+      ...days.map(day => {
+        const on = Plan.eventsOn(known, day);
+        return el('section', { className: 'panel day' + (day < today ? ' past' : '') + (day === today ? ' today' : '') },
+          el('div', { className: 'daytop' }, el('h3', { textContent: dayName(day) + (day === today ? ' · Today' : '') }),
+            Plan.busy(known, day) && el('span', { className: 'badge', textContent: 'Busy evening' })),
+          ...on.map(e => el('div', { className: 'event', textContent: (e.allDay ? 'All day' : clock(e.begin)) + '  ' + e.title })),
+          ...plan.filter(m => m.date === day).map(m => {
+            const r = recipeOf(m);
+            return el('button', { className: 'meal', onclick: () => mealSheet(m) },
+              el('div', { className: 'thumb' }, el('span', { textContent: (m.title[0] || '?').toUpperCase() }), r && photoOf(r) && picture(photoOf(r))),
+              el('div', {}, el('b', { textContent: r?.title || m.title }),
+                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings].filter(Boolean).join(' · ') })));
+          }),
+          el('button', { className: 'link', textContent: '+ Add', ariaLabel: 'Add to ' + dayName(day), onclick: () => picker(day) }));
+      }),
+      navigation('Plan'));
+    window.scrollTo(0, at);
+    if (connected && eventsFor !== from) loadEvents(days, false);
+  }
+
   home();
   syncSoon();
 
   return {
-    resume: syncSoon,
+    resume() {
+      syncSoon();
+      // The calendar may have changed while the app was away.
+      if (view === 'plan') { eventsFor = ''; if (!document.querySelector('.scrim')) planner(true); }
+    },
+    events(from, json, error) {
+      if (from !== String(Plan.parse(Plan.week(weekOf)[0]).getTime())) return;
+      eventsFor = from;
+      events = [];
+      calendarNote = '';
+      if (error === 'denied') Native.setSetting('calendar', '');
+      else if (error) calendarNote = "Couldn't read the calendar: " + error;
+      else {
+        try { events = JSON.parse(json); } catch { calendarNote = "Couldn't read the calendar."; }
+      }
+      if (view === 'plan' && !document.querySelector('.scrim')) planner(true);
+    },
+    calendarAllowed(answer) {
+      Native.setSetting('calendar', answer === 'yes' ? 'on' : '');
+      calendarNote = answer === 'yes' ? '' : 'To use your calendar, allow Calendar for Pantry in Android Settings → Apps → Pantry → Permissions.';
+      eventsFor = '';
+      if (view === 'plan') planner(true);
+    },
     pulled(content, sha, error) {
       if (error) return syncDone("Couldn't sync: " + error);
       let remote;
       try { remote = content ? JSON.parse(content) : []; } catch { remote = null; }
       if (!Array.isArray(remote)) return syncDone("Couldn't sync: the file in the repo is damaged");
-      const local = [...recipes, ...tombstones];
+      const local = [...recipes, ...plan, ...tombstones];
       const merged = Sync.merge(remote, local);
       if (!Sync.same(merged, local)) {
-        if (!write(merged.filter(r => !r.deleted), merged.filter(r => r.deleted))) return syncDone("Couldn't save");
-        if (view === 'list' && !document.querySelector('.scrim')) home();
+        const live = merged.filter(r => !r.deleted);
+        if (!write(live.filter(r => !isMeal(r)), merged.filter(r => r.deleted), live.filter(isMeal))) return syncDone("Couldn't save");
+        if (!document.querySelector('.scrim')) {
+          if (view === 'list') home();
+          if (view === 'plan') planner(true);
+        }
       }
       if (Sync.same(merged, remote)) return synced();
       Native.push(setting('repo'), setting('token'), JSON.stringify(merged), sha);
@@ -617,12 +800,15 @@ const app = (() => {
         Array.isArray(r.ingredients) && Array.isArray(r.steps);
       if (!Array.isArray(incoming) || !incoming.every(valid)) return alert("That isn't a Pantry backup.");
       const ids = new Set(incoming.map(r => r.id));
-      if (persist([...recipes.filter(r => !ids.has(r.id)), ...incoming])) home();
+      const meals = incoming.filter(isMeal);
+      if (meals.length && !savePlan([...plan.filter(m => !ids.has(m.id)), ...meals])) return;
+      if (persist([...recipes.filter(r => !ids.has(r.id)), ...incoming.filter(r => !isMeal(r))])) home();
     },
     back() {
-      if (document.querySelector('.scrim')) { closeSheet(); return true; }
+      if (document.querySelector('.scrim')) { dismiss(); return true; }
       if (view === 'list') return false;
-      home();
+      if (view === 'detail') leave();
+      else home();
       return true;
     }
   };
