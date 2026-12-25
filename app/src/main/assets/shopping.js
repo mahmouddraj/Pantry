@@ -65,7 +65,7 @@
       const recipe = recipes.find(r => r.id === meal.recipeId);
       if (!recipe) continue;
       const base = parseInt(recipe.servings, 10);
-      const factor = base && meal.servings ? meal.servings / base : 1;
+      const factor = (base && meal.servings ? meal.servings / base : 1) * (meal.double ? 2 : 1);
       for (const line of recipe.ingredients) {
         const part = parse(line, factor);
         if (!part || part.key === 'water') continue;

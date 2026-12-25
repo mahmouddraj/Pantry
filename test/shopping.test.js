@@ -29,3 +29,8 @@ test('untagged vegetarian meals can be dinner', () => {
   assert.ok(!isDinner({ title: 'Hummus', ingredients: ['chickpeas', 'tahini'] }));
   assert.ok(!isDinner({ title: 'Lentil cake', ingredients: lines }));
 });
+
+test('a double batch buys twice as much', () => {
+  const recipes = [{ id: 'a', title: 'A', servings: '', ingredients: ['500 g beef mince'] }];
+  assert.strictEqual(build([{ recipeId: 'a', servings: 0, double: true }], recipes)[0].amount, '1 kg');
+});

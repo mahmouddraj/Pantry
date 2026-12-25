@@ -26,6 +26,9 @@ const app = (() => {
   let reason = '';
   let partial = null;
 
+  const theme = dark => document.documentElement.classList.toggle('dark', !!dark);
+  theme(Native.dark?.());
+
   // For troubleshooting. Never pass tokens or recipe text in here.
   const log = message => Native.log?.(message);
   window.onerror = (message, source, line) => log('script error: ' + message + ' at line ' + line);
@@ -376,10 +379,10 @@ const app = (() => {
     onclick: event => { event.stopPropagation(); Native.timer(t.seconds, 'Pantry: ' + t.label); }
   }));
 
-  function detail(r) {
+  function detail(r, wanted) {
     const ticked = new Set();
     const base = parseInt(r.servings, 10) || 0;
-    let serves = base;
+    let serves = (base && wanted) || base;
     const ingredients = el('ul', { className: 'ingredients' });
     const size = el('span', { textContent: r.servings });
     function draw() {
@@ -643,12 +646,25 @@ const app = (() => {
       }))));
   }
 
+  // Removes a meal along with its leftovers. Removing leftovers ends the double batch.
+  const without = (list, gone) => list.filter(m => m.id !== gone.id && m.leftoverOf !== gone.id)
+    .map(m => (m.id === gone.leftoverOf ? { ...m, double: false } : m));
+
+  function cookDouble(m) {
+    const next = Plan.addDays(m.date, 1);
+    const there = meals().filter(x => x.date === next);
+    if (there.length && !confirm(dayName(next) + ' already has ' + there.map(x => x.title).join(', ') + '. Replace with leftovers?')) return;
+    const kept = there.reduce(without, plan);
+    const leftovers = { ...meal(next, null, 'Leftovers: ' + (recipeOf(m)?.title || m.title)), leftoverOf: m.id };
+    if (savePlan([...kept.map(x => (x.id === m.id ? { ...x, double: true } : x)), leftovers])) planner(true);
+  }
+
   // Choose a recipe for a day, or type something like "Eating out".
   function picker(day, replacing) {
     const search = el('input', { type: 'search', placeholder: 'Search, or type a note' });
     const list = el('div', { className: 'picks' });
     const choose = (recipe, title) => {
-      if (savePlan([...plan.filter(m => m !== replacing), meal(day, recipe, title)])) planner();
+      if (savePlan([...(replacing ? without(plan, replacing) : plan), meal(day, recipe, title)])) planner();
     };
     function draw() {
       const q = search.value.trim().toLowerCase();
@@ -679,9 +695,14 @@ const app = (() => {
     sheetOf(r?.title || m.title,
       r && serves > 0 && el('div', { className: 'made' }, el('span', { textContent: 'Serves' }),
         el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), size, button('+', () => step(1), 'step'))),
-      r && button('View recipe', () => { closeSheet(); detail(r); }),
+      r && button('View recipe', () => { closeSheet(); detail(r, entry.servings * (entry.double ? 2 : 1)); }),
+      r && (m.double
+        ? button('Stop cooking double', () => {
+          if (savePlan(plan.filter(x => x.leftoverOf !== m.id).map(x => (x.id === m.id ? { ...x, double: false } : x)))) planner(true);
+        }, 'tonal')
+        : button('Cook double, leftovers next day', () => cookDouble(entry), 'tonal')),
       button('Choose something else', () => picker(m.date, entry), 'tonal'),
-      button('Remove', () => { if (savePlan(plan.filter(x => x.id !== m.id))) planner(); }, 'text'));
+      button('Remove', () => { if (savePlan(without(plan, m))) planner(true); }, 'text'));
   }
 
   // Vegetarian two nights running is fine.
@@ -700,7 +721,8 @@ const app = (() => {
     const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
     const picks = Plan.suggest(empty, mains, new Set(empty.filter(d => Plan.busy(events, d))),
       chosen(days[0], days[6]), chosen(Plan.addDays(days[0], -7), Plan.addDays(days[0], -1)), today,
-      Math.random, protein, Object.fromEntries(meals().filter(recipeOf).map(m => [m.date, protein(recipeOf(m))])));
+      Math.random, protein, Object.fromEntries(meals().map(m => [m.date, recipeOf(m) || recipeOf(plan.find(x => x.id === m.leftoverOf) || {})])
+        .filter(([, r]) => r).map(([date, r]) => [date, protein(r)])));
     const added = Object.entries(picks).map(([day, r]) => meal(day, r));
     if (!savePlan([...plan, ...added])) return;
     planner();
@@ -742,7 +764,7 @@ const app = (() => {
             return el('button', { className: 'meal', onclick: () => mealSheet(m) },
               el('div', { className: 'thumb' }, el('span', { textContent: (m.title[0] || '?').toUpperCase() }), r && photoOf(r) && picture(photoOf(r))),
               el('div', {}, el('b', { textContent: r?.title || m.title }),
-                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings].filter(Boolean).join(' · ') })));
+                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings, m.double && 'Double batch'].filter(Boolean).join(' · ') })));
           }),
           el('button', { className: 'link', textContent: '+ Add', ariaLabel: 'Add to ' + dayName(day), onclick: () => picker(day) }));
       }),
@@ -838,6 +860,7 @@ const app = (() => {
   syncSoon();
 
   return {
+    theme,
     resume() {
       syncSoon();
       // The calendar may have changed while the app was away.

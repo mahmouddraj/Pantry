@@ -14,6 +14,7 @@ import android.Manifest;
 import android.content.ContentUris;
 import android.content.ClipboardManager;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
@@ -141,8 +142,7 @@ public class MainActivity extends Activity {
         });
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF2F6B4F);
-        web.setBackgroundColor(0xFFF6F5F1);
+        paint(getResources().getConfiguration());
         root.addView(web);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets i = insets.getInsets(
@@ -153,6 +153,25 @@ public class MainActivity extends Activity {
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
         if (state == null) readShare(getIntent());
+    }
+
+    private static boolean isDark(Configuration config) {
+        return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    // Colours behind the page, so nothing flashes white in dark mode.
+    private void paint(Configuration config) {
+        root.setBackgroundColor(isDark(config) ? 0xFF1F4634 : 0xFF2F6B4F);
+        web.setBackgroundColor(isDark(config) ? 0xFF121412 : 0xFFF6F5F1);
+    }
+
+    // The app isn't restarted when the theme changes, so nothing being typed is lost.
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        setTheme(isDark(config) ? R.style.PantryDark : R.style.PantryLight);
+        paint(config);
+        web.evaluateJavascript("app.theme(" + isDark(config) + ")", null);
     }
 
     @Override
@@ -872,6 +891,11 @@ public class MainActivity extends Activity {
                     toast("Couldn't open Coles");
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean dark() {
+            return isDark(getResources().getConfiguration());
         }
 
         @JavascriptInterface

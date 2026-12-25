@@ -131,3 +131,9 @@ body.plan main { padding-bottom: 88px; }
 summary { cursor: pointer; color: var(--primary); font-weight: 500; }
 .warning { width: 100%; margin-bottom: 12px; padding: 12px 16px; border-radius: 12px; text-align: left; background: #ffe0b2; color: #5a3600; }
 body.shop main { padding-bottom: 88px; }
+/* Dark theme, following the phone. */
+html.dark { color-scheme: dark; --surface: #121412; --container: #1d201d; --container-high: #2a2e2a; --on: #e2e4df; --muted: #a9b2aa;
+  --primary: #8fd5ae; --on-primary: #003920; --secondary: #274b39; --on-secondary: #cfe8da; --outline: #8a938b; --line: #353a35; }
+.dark header, .dark .hero:not(.photo) { background: #1f4634; color: #fff; }
+.dark .icon.tonal { background: rgba(20, 22, 20, .85); }
+.dark .badge, .dark .warning { background: #5a3d00; color: #ffdfa6; }

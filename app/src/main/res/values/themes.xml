@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PantryLight" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+    <style name="PantryDark" parent="@android:style/Theme.DeviceDefault.NoActionBar" />
+    <style name="Pantry" parent="PantryLight" />
+</resources>
