@@ -546,21 +546,21 @@ public class MainActivity extends Activity {
 
     // Opens the Coles app. False means it isn't installed, so use the browser.
     private boolean openColes(Uri link) {
+        Intent app = getPackageManager().getLaunchIntentForPackage(COLES);
+        if (app == null) return false;
+        // One app can't type into another, and Coles may ignore the search in the link,
+        // so the item is always copied, ready to paste.
+        String item = link.getQueryParameter("q");
+        if (item != null) {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("item", item));
+            toast("Copied \u201c" + item + "\u201d. Paste it into Coles search.");
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, link).setPackage(COLES));
-            return true;
         } catch (ActivityNotFoundException e) {
-            // The app doesn't take this link, so open it and offer the item to paste.
-            Intent app = getPackageManager().getLaunchIntentForPackage(COLES);
-            if (app == null) return false;
-            String item = link.getQueryParameter("q");
-            if (item != null) {
-                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("item", item));
-                toast("Copied \u201c" + item + "\u201d. Paste it into Coles search.");
-            }
             startActivity(app);
-            return true;
         }
+        return true;
     }
 
     private File photoFile(String folder, String name) {
