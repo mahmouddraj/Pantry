@@ -151,3 +151,21 @@ body.freezer main { padding-bottom: 88px; }
 .ask { border-left: 4px solid var(--primary); }
 .ask p { margin: 0 0 8px; }
 .buy > span.badge { flex: none; display: inline-block; padding: 2px 10px; }
+/* Navigation icons, shopping rows and compact prompts. */
+nav { height: 72px; }
+nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; }
+nav button svg { width: 56px; height: 30px; padding: 3px 0; border-radius: 15px; }
+nav button.active { color: var(--on); box-shadow: none; }
+nav button.active svg { background: var(--secondary); color: var(--on-secondary); }
+.fab { bottom: 88px; }
+.search .icon { width: 44px; }
+.buy .icon { width: 44px; color: var(--muted); }
+.basket { margin: 12px 4px 0; }
+progress { display: block; width: 100%; height: 6px; margin-top: 4px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--container-high); }
+progress::-webkit-progress-bar { background: var(--container-high); }
+progress::-webkit-progress-value { background: var(--primary); }
+.ask { padding: 12px; }
+.ask p { font-size: 14px; }
+.ask .chips { margin: 0; }
+body.list main, body.freezer main { padding-bottom: 168px; }
+body.plan main, body.shop main { padding-bottom: 96px; }

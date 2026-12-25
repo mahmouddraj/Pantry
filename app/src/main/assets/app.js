@@ -22,6 +22,7 @@ const app = (() => {
   let again = false;
   let conflicts = 0;
   let view = 'list';
+  let showEarlier = false;
   let waiting = '';
   let reason = '';
   let partial = null;
@@ -66,17 +67,26 @@ const app = (() => {
     heartOutline: 'M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.5 11.5L12 21.4l1.5-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6h-.2C7.1 14.2 4 11.4 4 8.5 4 6.5 5.500 5 7.5 5c1.5 0 3 1 3.6 2.400h1.900C13.500 6 15 5 16.500 5c2 0 3.500 1.500 3.500 3.500 0 2.900-3.100 5.700-7.900 10.100z',
     filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
     edit: 'M3 17.2V21h3.8L17.8 10 14 6.2 3 17.2zM20.7 7a1 1 0 000-1.4l-2.3-2.3a1 1 0 00-1.4 0l-1.8 1.8L19 8.9z',
+    recipes: 'M18 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V4a2 2 0 00-2-2zM6 4h5v8l-2.500-1.500L6 12z',
+    plan: 'M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2zm0 16H5V8h14zM7 10h5v5H7z',
+    shop: 'M7 18a2 2 0 100 4 2 2 0 000-4zM1 2v2h2l3.600 7.600L5.200 14c-.800 1.300.200 3 1.800 3h12v-2H7.400l1-2h7.500c.800 0 1.400-.400 1.800-1L21.300 5c.400-.700-.100-1-.900-1H5.200l-.900-2zm16 16a2 2 0 100 4 2 2 0 000-4z',
+    freezer: 'M22 11h-4.200l3.200-3.200L19.600 6.400 15 11h-2V9l4.600-4.600L16.200 3 13 6.200V2h-2v4.200L7.800 3 6.400 4.400 11 9v2H9L4.400 6.400 3 7.800 6.200 11H2v2h4.200L3 16.200l1.400 1.400L9 13h2v2l-4.600 4.600L7.800 21l3.200-3.200V22h2v-4.200l3.200 3.200 1.400-1.400L13 15v-2h2l4.600 4.600 1.400-1.400-3.200-3.200H22z',
+    settings: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
+    barcode: 'M2 5h2v14H2zm3 0h1v14H5zm3 0h3v14H8zm4 0h1v14h-1zm3 0h2v14h-2zm3 0h1v14h-1zm2 0h2v14h-2z',
+    camera: 'M9 3L7.200 5H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2h-3.200L15 3zm3 15a5 5 0 110-10 5 5 0 010 10zm0-2a3 3 0 100-6 3 3 0 000 6z',
     share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
   };
-  function iconButton(name, label, onclick, className) {
+  function icon(name) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     const path = document.createElementNS(ns, 'path');
     path.setAttribute('d', ICONS[name]);
     svg.append(path);
-    return el('button', { onclick, className: className || 'icon', ariaLabel: label }, svg);
+    return svg;
   }
+  const iconButton = (name, label, onclick, className) =>
+    el('button', { onclick, className: className || 'icon', ariaLabel: label }, icon(name));
   const appBar = (title, back) => el('header', {}, back && iconButton('back', 'Back', back), el('h1', { textContent: title }));
 
   function show(name, ...nodes) {
@@ -286,6 +296,10 @@ const app = (() => {
     textContent: label, onclick, className: selected ? 'chip selected' : 'chip', ariaPressed: String(selected)
   });
 
+  const FOODS = { Lamb: '🍖', Chicken: '🍗', Beef: '🥩', Pork: '🥓', Turkey: '🦃', Seafood: '🐟', Vegetarian: '🥗' };
+  const placeholder = (r, t = Recipe.classify(r)) =>
+    el('span', { textContent: FOODS[t.type] || (t.course === 'Dessert' ? '🍰' : t.course === 'Breakfast' ? '🍳' : '🍽️'), ariaHidden: 'true' });
+
   const sortKey = () => (Recipe.SORTS[setting('sort')] ? setting('sort') : 'name');
 
   function filterSheet(tagged, draw) {
@@ -309,7 +323,7 @@ const app = (() => {
   }
 
   const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner], ['Shop', shopping], ['Freezer', freezer]].map(([name, go]) =>
-    el('button', { textContent: name, className: name === active ? 'active' : '', onclick: go })));
+    el('button', { className: name === active ? 'active' : '', onclick: go }, icon(name.toLowerCase()), el('span', { textContent: name }))));
 
   const leave = () => (origin === 'plan' ? planner() : home());
 
@@ -350,7 +364,7 @@ const app = (() => {
         .filter(([r]) => (!favouritesOnly || r.favourite) && (!quickOnly || Recipe.quick(r)))
         .sort(([a], [b]) => Recipe.SORTS[sortKey()][1](a, b));
       results.replaceChildren(...found.map(([r, t]) => el('button', { className: 'card', onclick: () => detail(r) },
-        el('div', { className: 'thumb' }, el('span', { textContent: (r.title[0] || '?').toUpperCase() }),
+        el('div', { className: 'thumb' }, placeholder(r, t),
           photoOf(r) && picture(photoOf(r))),
         el('div', { className: 'title', textContent: r.title }),
         el('div', { className: 'meta', textContent: [r.favourite && '♥', r.rating && '★ ' + r.rating, r.minutes && duration(r.minutes), t.type].filter(Boolean).join(' · ') }))));
@@ -366,7 +380,7 @@ const app = (() => {
       el('div', { className: 'search' }, search, iconButton('filter', 'Filter', () => filterSheet(tagged, draw))),
       courses, active, results,
       !recipes.length && !setting('repo') && button('Join your family with an invite', joinSheet, 'text'),
-      el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'),
+      el('button', { className: 'fab', onclick: addSheet }, icon('add'), 'Add recipe'),
       navigation('Recipes'));
     draw();
   }
@@ -887,7 +901,11 @@ const app = (() => {
     const known = eventsFor === from ? events : [];
     const move = by => () => { weekOf = Plan.addDays(days[0], by); planner(); };
     const short = { day: 'numeric', month: 'short' };
-    show('plan', appBar('Meal plan'),
+    const header = appBar('Meal plan');
+    header.append(iconButton('settings', 'Plan settings', planSettings));
+    // Days gone by stay folded away, so today is at the top.
+    const earlier = days.includes(today) && !showEarlier ? days.filter(d => d < today).length : 0;
+    show('plan', header,
       el('div', { className: 'week' },
         iconButton('back', 'Previous week', move(-7)),
         el('button', { className: 'link', textContent: dayName(days[0], short) + ' – ' + dayName(days[6], short),
@@ -895,10 +913,10 @@ const app = (() => {
         iconButton('back', 'Next week', move(7), 'icon flip')),
       ...usedCards(),
       button('Plan my week', () => fillWeek(days)),
-      button('Plan settings', planSettings, 'text'),
-      !connected && button('Use my calendar', () => loadEvents(days, true), 'tonal'),
+      !connected && button('Use my calendar', () => loadEvents(days, true), 'text'),
       calendarNote && el('p', { className: 'meta', textContent: calendarNote }),
-      ...days.map(day => {
+      earlier > 0 && el('button', { className: 'link', textContent: 'Show earlier days (' + earlier + ')', onclick: () => { showEarlier = true; planner(true); } }),
+      ...days.slice(earlier).map(day => {
         const on = Plan.eventsOn(known, day);
         return el('section', { className: 'panel day' + (day < today ? ' past' : '') + (day === today ? ' today' : '') },
           el('div', { className: 'daytop' }, el('h3', { textContent: dayName(day) + (day === today ? ' · Today' : '') }),
@@ -907,7 +925,7 @@ const app = (() => {
           ...plan.filter(m => m.date === day).sort((a, b) => !!b.lunch - !!a.lunch).map(m => {
             const r = recipeOf(m);
             return el('button', { className: 'meal', onclick: () => mealSheet(m) },
-              el('div', { className: 'thumb' }, el('span', { textContent: (m.title[0] || '?').toUpperCase() }), r && photoOf(r) && picture(photoOf(r))),
+              el('div', { className: 'thumb' }, r ? placeholder(r) : el('span', { textContent: m.freezerId ? '❄️' : '🍽️' }), r && photoOf(r) && picture(photoOf(r))),
               el('div', {}, el('b', { textContent: (m.lunch ? 'Lunch · ' : '') + (r?.title || m.title) }),
                 el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings, m.double && (m.freeze ? (m.stored ? 'Half in the freezer' : 'Double batch, freeze half') : 'Double batch')].filter(Boolean).join(' · ') })));
           }),
@@ -935,12 +953,16 @@ const app = (() => {
     const ticked = item => plan.some(m => m.id === tickId(item) && m.done && m.amount === item.amount);
     const change = next => { if (savePlan(next)) shopping(true); };
 
-    const row = (label, note, done, toggle, search, action, id) => {
+    const row = (label, note, done, toggle, search, actions, id) => {
       const box = el('input', { type: 'checkbox', checked: done, onchange: () => toggle(box.checked) });
       return el('div', { className: done ? 'buy done' : 'buy' },
         el('label', {}, box, el('span', {}, ...label, note && el('small', { textContent: note }))),
-        action, el('button', { className: 'coles', textContent: 'Coles', ariaLabel: 'Find ' + search + ' at Coles', onclick: () => shop(id) }));
+        iconButton('more', 'Options for ' + search, () => sheetOf(search,
+          button('Find at Coles', () => { closeSheet(); shop(id); }, 'tonal'),
+          ...actions.map(([text, run]) => button(text, () => { closeSheet(); run(); }, 'text')))));
     };
+    const total = need.length + extras.length;
+    const got = need.filter(ticked).length + extras.filter(e => e.done).length;
     const small = (text, onclick, label) => el('button', { className: 'link', textContent: text, onclick, ariaLabel: label });
 
     const input = el('input', { placeholder: 'Add an item, e.g. coffee', enterKeyHint: 'done' });
@@ -973,7 +995,7 @@ const app = (() => {
     }
 
     const itemRow = i => row([el('b', { textContent: i.amount ? i.amount + ' ' : '' }), i.name], i.recipes.join(', '), ticked(i),
-      done => tick(i, done), i.name, small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name), tickId(i));
+      done => tick(i, done), i.name, [['I always have this', () => share('staples', [...staples(), i.key]) && shopping(true)]], tickId(i));
 
     const groups = Shopping.ORDER.map(a => [a, need.filter(i => i.aisle === a)]).filter(([, items]) => items.length);
     const text = () => [...extras.filter(e => !e.done).map(e => e.title),
@@ -985,13 +1007,15 @@ const app = (() => {
         el('button', { className: 'link', textContent: dayName(days[0], short) + ' – ' + dayName(days[6], short),
           onclick: () => { weekOf = Plan.key(new Date()); shopping(); } }),
         iconButton('back', 'Next week', move(7), 'icon flip')),
-      el('div', { className: 'search' }, input, iconButton('add', 'Add item', add)),
-      el('div', { className: 'pair' },
-        button('Scan barcode', () => { capture = { target: 'shop' }; Native.scanBarcode(); }, 'tonal'),
-        button('Photo of item', () => { capture = { target: 'shop' }; Native.itemPhoto(); }, 'tonal')),
+      el('div', { className: 'search' }, input,
+        iconButton('barcode', 'Scan barcode', () => { capture = { target: 'shop' }; Native.scanBarcode(); }),
+        iconButton('camera', 'Photo of item', () => { capture = { target: 'shop' }; Native.itemPhoto(); }),
+        iconButton('add', 'Add item', add)),
+      total > 0 && el('div', { className: 'basket' }, el('span', { className: 'meta', textContent: got + ' of ' + total + ' ticked off' }),
+        el('progress', { value: got, max: total, ariaLabel: 'Shopping progress' })),
       extras.length && section('My items', ...extras.map(e => row([e.title], '', e.done,
         done => tickExtra(e.id, done), e.title,
-        small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title), e.id))),
+        [['Remove from list', () => change(plan.filter(m => m.id !== e.id))]], e.id))),
       (need.length > 0 || extras.length > 0) && button('Shop at Coles', () => shop()),
       ...groups.map(([name, items]) => section(name, ...items.map(itemRow))),
       !list.length && el('p', { className: 'meta empty', textContent: 'Plan some meals for this week and their ingredients appear here.' }),
@@ -1057,8 +1081,9 @@ const app = (() => {
       el('div', { className: 'search' }, search),
       el('div', { className: 'chips scroll' }, pick('', 'All'), ...all.map(f => pick(f.id, f.title)),
         chip('Manage freezers', false, manageFreezers)),
-      button('Add food', () => itemSheet({ target: 'freezer' })),
-      results, navigation('Freezer'));
+      results,
+      el('button', { className: 'fab', onclick: () => itemSheet({ target: 'freezer' }) }, icon('add'), 'Add food'),
+      navigation('Freezer'));
     draw();
     window.scrollTo(0, at);
   }
