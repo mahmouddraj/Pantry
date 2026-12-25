@@ -12,6 +12,8 @@ import android.provider.AlarmClock;
 import android.provider.CalendarContract;
 import android.Manifest;
 import android.content.ContentUris;
+import android.content.ClipboardManager;
+import android.content.ActivityNotFoundException;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.pdf.PdfRenderer;
@@ -79,6 +81,7 @@ public class MainActivity extends Activity {
     private static final int RECIPE_PICK = 6;
     private static final int CALENDAR = 7;
     private static final int NOTIFY = 8;
+    private static final String COLES = "com.coles.android.shopmate";
     private static final int PHOTO_SIZE = 1280;
     private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
     private final AtomicBoolean syncingPhotos = new AtomicBoolean();
@@ -118,6 +121,8 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
                 if ("https".equals(scheme) || "http".equals(scheme)) {
+                    String host = String.valueOf(uri.getHost());
+                    if (host.equals("www.coles.com.au") && openColes(uri)) return true;
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 }
                 return true;
@@ -536,6 +541,25 @@ public class MainActivity extends Activity {
         if (request == CALENDAR) {
             boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
             call("app.calendarAllowed", granted ? "yes" : "no");
+        }
+    }
+
+    // Opens the Coles app. False means it isn't installed, so use the browser.
+    private boolean openColes(Uri link) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, link).setPackage(COLES));
+            return true;
+        } catch (ActivityNotFoundException e) {
+            // The app doesn't take this link, so open it and offer the item to paste.
+            Intent app = getPackageManager().getLaunchIntentForPackage(COLES);
+            if (app == null) return false;
+            String item = link.getQueryParameter("q");
+            if (item != null) {
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("item", item));
+                toast("Copied \u201c" + item + "\u201d. Paste it into Coles search.");
+            }
+            startActivity(app);
+            return true;
         }
     }
 
