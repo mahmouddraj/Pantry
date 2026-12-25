@@ -27,4 +27,9 @@ android {
             }
         }
     }
+    buildTypes {
+        // A release build, so the app's private data can't be read over USB debugging.
+        // It keeps the same key as before, so it installs over earlier versions.
+        release { signingConfig signingConfigs.debug }
+    }
 }
