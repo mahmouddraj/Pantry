@@ -137,3 +137,14 @@ html.dark { color-scheme: dark; --surface: #121412; --container: #1d201d; --cont
 .dark header, .dark .hero:not(.photo) { background: #1f4634; color: #fff; }
 .dark .icon.tonal { background: rgba(20, 22, 20, .85); }
 .dark .badge, .dark .warning { background: #5a3d00; color: #ffdfa6; }
+/* Freezer and adding items. */
+nav button { padding: 0 2px; }
+body.freezer main { padding-bottom: 88px; }
+.pair { display: flex; gap: 8px; }
+.pair button { flex: 1; }
+.food { flex: 1; min-width: 0; padding: 10px 0; text-align: left; background: none; }
+.food b { display: block; font-weight: 500; }
+.food small { color: var(--muted); font-size: 12px; }
+.manage { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.manage input { flex: 1; min-width: 0; padding: 12px; border: 1px solid var(--outline); border-radius: 8px; background: transparent; color: var(--on); font: inherit; }
+.manage button { width: auto; margin: 0; }

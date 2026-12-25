@@ -35,6 +35,9 @@ import android.widget.Toast;
 
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
+import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
@@ -81,6 +84,7 @@ public class MainActivity extends Activity {
     private static final int RECIPE_PICK = 6;
     private static final int CALENDAR = 7;
     private static final int NOTIFY = 8;
+    private static final int ITEM_CAMERA = 9;
     private ColesShop coles;
     private static final int PHOTO_SIZE = 1280;
     private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
@@ -566,6 +570,64 @@ public class MainActivity extends Activity {
         }
     }
 
+    // The words in a photo of a packet, biggest first, as that's usually the name.
+    private void readItem(Uri file) {
+        new Thread(() -> {
+            TextRecognizer reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            try {
+                List<Text.Line> lines = new ArrayList<>();
+                for (Text.TextBlock block : Tasks.await(reader.process(InputImage.fromFilePath(this, file))).getTextBlocks()) {
+                    lines.addAll(block.getLines());
+                }
+                lines.sort((a, b) -> height(b) - height(a));
+                JSONArray words = new JSONArray();
+                for (Text.Line line : lines) {
+                    String text = line.getText().trim();
+                    if (text.length() > 2 && text.length() <= 40 && words.length() < 8) words.put(text);
+                }
+                call("app.itemWords", words.toString(), null);
+            } catch (Exception | OutOfMemoryError e) {
+                call("app.itemWords", null, "Couldn't read that photo: " + e.getMessage());
+            } finally {
+                reader.close();
+                getContentResolver().delete(file, null, null);
+            }
+        }).start();
+    }
+
+    private static int height(Text.Line line) {
+        return line.getBoundingBox() == null ? 0 : line.getBoundingBox().height();
+    }
+
+    // Asks Open Food Facts, a free public list of products, what a barcode is.
+    private void findProduct(String code) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("https://world.openfoodfacts.org/api/v2/product/"
+                    + code + ".json?fields=product_name,brands").openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "Pantry/1.0 (https://github.com/mahmouddraj/Pantry)");
+            String name = "";
+            if (c.getResponseCode() != 404) {
+                expect(c.getResponseCode(), 200);
+                try (InputStream in = c.getInputStream()) {
+                    JSONObject product = new JSONObject(new String(readAll(in), StandardCharsets.UTF_8))
+                            .optJSONObject("product");
+                    if (product != null) {
+                        name = product.optString("product_name").trim();
+                        String brand = product.optString("brands").split(",")[0].trim();
+                        if (!name.isEmpty() && !brand.isEmpty() && !name.toLowerCase().contains(brand.toLowerCase())) {
+                            name = brand + " " + name;
+                        }
+                    }
+                }
+            }
+            call("app.product", code, name, null);
+        } catch (Exception e) {
+            call("app.product", code, "", "Couldn't look that up. Type the name instead.");
+        }
+    }
+
     private File photoFile(String folder, String name) {
         File directory = new File(getFilesDir(), folder);
         directory.mkdirs();
@@ -724,6 +786,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 String problem = "Couldn't open the camera: " + e.getMessage();
                 if (request == PHOTO) scanned(null, problem);
+                else if (request == ITEM_CAMERA) call("app.itemWords", null, problem);
                 else call("app.photoAdded", null, problem);
             }
         });
@@ -898,6 +961,31 @@ public class MainActivity extends Activity {
             return isDark(getResources().getConfiguration());
         }
 
+        // Google's scanner does the camera work, so no camera permission is needed.
+        @JavascriptInterface
+        public void scanBarcode() {
+            runOnUiThread(() -> GmsBarcodeScanning.getClient(MainActivity.this,
+                    new GmsBarcodeScannerOptions.Builder().enableAutoZoom().build())
+                    .startScan()
+                    .addOnSuccessListener(found -> {
+                        String code = found.getRawValue();
+                        if (code != null && code.matches("\\d{6,14}")) call("app.barcode", code, null);
+                        else call("app.barcode", null, "That isn't a product barcode.");
+                    })
+                    .addOnFailureListener(e -> call("app.barcode", null,
+                            "The scanner isn't ready yet. Check you're online and try again in a minute.")));
+        }
+
+        @JavascriptInterface
+        public void lookupBarcode(String code) {
+            if (code.matches("\\d{6,14}")) new Thread(() -> findProduct(code)).start();
+        }
+
+        @JavascriptInterface
+        public void itemPhoto() {
+            openCamera(ITEM_CAMERA);
+        }
+
         @JavascriptInterface
         public void remind(String hour) {
             if (!hour.matches("|[0-9]|1[0-9]|2[0-3]")) return;
@@ -980,6 +1068,14 @@ public class MainActivity extends Activity {
         }
         if (request == RECIPE_PICK) {
             if (result == RESULT_OK && data != null && data.getData() != null) addPhoto(data.getData(), null);
+            return;
+        }
+        if (request == ITEM_CAMERA) {
+            Uri taken = photo;
+            photo = null;
+            if (taken == null) return;
+            if (result == RESULT_OK) readItem(taken);
+            else getContentResolver().delete(taken, null, null);
             return;
         }
         if (request == PHOTO) {

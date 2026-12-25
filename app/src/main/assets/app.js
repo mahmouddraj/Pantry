@@ -45,6 +45,10 @@ const app = (() => {
   let origin = 'list';
   // What to tick when an item is added from the Coles screen.
   let colesTicks = new Map();
+  let freezerShown = '';
+  let freezerQuery = '';
+  // What a barcode or photo is being added to.
+  let capture = null;
 
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
@@ -237,7 +241,7 @@ const app = (() => {
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
-  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner], ['Shop', shopping]].map(([name, go]) =>
+  const navigation = active => el('nav', {}, ...[['Recipes', home], ['Plan', planner], ['Shop', shopping], ['Freezer', freezer]].map(([name, go]) =>
     el('button', { textContent: name, className: name === active ? 'active' : '', onclick: go })));
 
   const leave = () => (origin === 'plan' ? planner() : home());
@@ -594,9 +598,10 @@ const app = (() => {
   const redraw = () => {
     if (view === 'plan') planner(true);
     else if (view === 'shop') shopping(true);
+    else if (view === 'freezer') freezer(true);
     else if (view === 'list') home();
   };
-  const dismiss = () => (view === 'plan' || view === 'shop' ? redraw() : closeSheet());
+  const dismiss = () => (['plan', 'shop', 'freezer'].includes(view) ? redraw() : closeSheet());
 
   function setHousehold(value) {
     const today = Plan.key(new Date());
@@ -649,6 +654,17 @@ const app = (() => {
   // Removes a meal along with its leftovers. Removing leftovers ends the double batch.
   const without = (list, gone) => list.filter(m => m.id !== gone.id && m.leftoverOf !== gone.id)
     .map(m => (m.id === gone.leftoverOf ? { ...m, double: false } : m));
+  const single = m => ({ ...m, double: false, freeze: false, stored: false });
+
+  function freezeDouble(m) {
+    const kept = plan.filter(x => x.leftoverOf !== m.id);
+    if (savePlan(kept.map(x => (x.id === m.id ? { ...x, double: true, freeze: true } : x)))) planner(true);
+  }
+
+  const storeHalf = m => itemSheet({
+    target: 'freezer', name: recipeOf(m)?.title || m.title, portions: m.servings || 2,
+    after: () => savePlan(plan.map(x => (x.id === m.id ? { ...x, stored: true } : x)))
+  });
 
   function cookDouble(m) {
     const next = Plan.addDays(m.date, 1);
@@ -673,6 +689,8 @@ const app = (() => {
       list.replaceChildren(
         ...[q && search.value.trim(), !q && 'Leftovers', !q && 'Eating out'].filter(Boolean)
           .map(title => el('button', { className: 'pick note', textContent: '+ ' + title, onclick: () => choose(null, title) })),
+        ...food().filter(f => f.title.toLowerCase().includes(q)).map(f => el('button', { className: 'pick', onclick: () => choose(null, 'From freezer: ' + f.title) },
+          el('span', { textContent: '❄ ' + f.title }), el('small', { textContent: freezerName(f.freezer) }))),
         ...found.map(r => el('button', { className: 'pick', onclick: () => choose(r) },
           el('span', { textContent: r.title }), el('small', { textContent: r.minutes ? duration(r.minutes) : '' }))));
     }
@@ -696,11 +714,12 @@ const app = (() => {
       r && serves > 0 && el('div', { className: 'made' }, el('span', { textContent: 'Serves' }),
         el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), size, button('+', () => step(1), 'step'))),
       r && button('View recipe', () => { closeSheet(); detail(r, entry.servings * (entry.double ? 2 : 1)); }),
-      r && (m.double
-        ? button('Stop cooking double', () => {
-          if (savePlan(plan.filter(x => x.leftoverOf !== m.id).map(x => (x.id === m.id ? { ...x, double: false } : x)))) planner(true);
-        }, 'tonal')
-        : button('Cook double, leftovers next day', () => cookDouble(entry), 'tonal')),
+      r && !m.double && button('Cook double, leftovers next day', () => cookDouble(entry), 'tonal'),
+      r && !m.double && button('Cook double, freeze half', () => freezeDouble(entry), 'tonal'),
+      r && m.freeze && !m.stored && button('Put half in the freezer', () => storeHalf(entry)),
+      r && m.double && button('Stop cooking double', () => {
+        if (savePlan(plan.filter(x => x.leftoverOf !== m.id).map(x => (x.id === m.id ? single(x) : x)))) planner(true);
+      }, 'tonal'),
       button('Choose something else', () => picker(m.date, entry), 'tonal'),
       button('Remove', () => { if (savePlan(without(plan, m))) planner(true); }, 'text'));
   }
@@ -764,7 +783,7 @@ const app = (() => {
             return el('button', { className: 'meal', onclick: () => mealSheet(m) },
               el('div', { className: 'thumb' }, el('span', { textContent: (m.title[0] || '?').toUpperCase() }), r && photoOf(r) && picture(photoOf(r))),
               el('div', {}, el('b', { textContent: r?.title || m.title }),
-                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings, m.double && 'Double batch'].filter(Boolean).join(' · ') })));
+                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings, m.double && (m.freeze ? (m.stored ? 'Half in the freezer' : 'Double batch, freeze half') : 'Double batch')].filter(Boolean).join(' · ') })));
           }),
           el('button', { className: 'link', textContent: '+ Add', ariaLabel: 'Add to ' + dayName(day), onclick: () => picker(day) }));
       }),
@@ -841,6 +860,9 @@ const app = (() => {
           onclick: () => { weekOf = Plan.key(new Date()); shopping(); } }),
         iconButton('back', 'Next week', move(7), 'icon flip')),
       el('div', { className: 'search' }, input, iconButton('add', 'Add item', add)),
+      el('div', { className: 'pair' },
+        button('Scan barcode', () => { capture = { target: 'shop' }; Native.scanBarcode(); }, 'tonal'),
+        button('Photo of item', () => { capture = { target: 'shop' }; Native.itemPhoto(); }, 'tonal')),
       extras.length && section('My items', ...extras.map(e => row([e.title], '', e.done,
         done => tickExtra(e.id, done), e.title,
         small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title), e.id))),
@@ -854,6 +876,140 @@ const app = (() => {
       extras.some(e => e.done) && button('Clear ticked items of mine', () => change(plan.filter(m => m.of !== 'item' || !m.done)), 'text'),
       navigation('Shop'));
     window.scrollTo(0, at);
+  }
+
+  // Until one is named or added, there's a single freezer called Freezer.
+  const freezers = () => {
+    const saved = plan.filter(m => m.of === 'freezer').sort((a, b) => a.added - b.added);
+    return saved.length ? saved : [record('freezer-main', 'freezer', { title: 'Freezer', added: 0 })];
+  };
+  const food = () => plan.filter(m => m.of === 'frozen').sort((a, b) => a.frozen.localeCompare(b.frozen) || a.title.localeCompare(b.title));
+  const freezerName = id => (freezers().find(f => f.id === id) || freezers()[0]).title;
+  const inFreezer = f => (freezers().find(x => x.id === f.freezer) || freezers()[0]).id;
+  const portions = n => n + (n === 1 ? ' portion' : ' portions');
+  // Adds to the shopping list, unless it's already there and not yet ticked off.
+  const addItem = (list, title) => (list.some(m => m.of === 'item' && !m.done && m.title.toLowerCase() === title.toLowerCase())
+    ? list : [...list, record('item-' + uid(), 'item', { title, done: false })]);
+
+  function freezer(keepScroll) {
+    const at = keepScroll === true ? window.scrollY : 0;
+    origin = 'freezer';
+    const all = freezers();
+    if (!all.some(f => f.id === freezerShown)) freezerShown = '';
+    const results = el('div');
+    const search = el('input', { type: 'search', placeholder: 'Search your freezers', value: freezerQuery });
+    const old = Plan.addDays(Plan.key(new Date()), -90);
+    const useOne = f => {
+      if (f.portions > 1) {
+        if (savePlan(put(plan, { ...f, portions: f.portions - 1 }))) freezer(true);
+        return;
+      }
+      const finish = add => {
+        const rest = plan.filter(m => m.id !== f.id);
+        if (savePlan(add ? addItem(rest, f.title) : rest)) freezer(true);
+      };
+      sheetOf('Last of the ' + f.title, button('Used it up', () => finish(false)),
+        button('Used it up, add to shopping list', () => finish(true), 'tonal'));
+    };
+    function draw() {
+      const q = search.value.trim().toLowerCase();
+      freezerQuery = search.value;
+      const shown = food().filter(f => f.title.toLowerCase().includes(q));
+      results.replaceChildren(...all.filter(x => !freezerShown || x.id === freezerShown).map(x => {
+        const rows = shown.filter(f => inFreezer(f) === x.id).map(f => el('div', { className: 'buy' },
+          el('button', { className: 'food', onclick: () => itemSheet({ target: 'freezer', existing: f }) },
+            el('b', { textContent: f.title }),
+            el('small', { textContent: portions(f.portions) + ' · frozen ' + dayName(f.frozen, { day: 'numeric', month: 'short', year: 'numeric' }) })),
+          f.frozen < old && el('span', { className: 'badge', textContent: 'Use soon' }),
+          el('button', { className: 'coles', textContent: 'Use 1', ariaLabel: 'Use one ' + f.title, onclick: () => useOne(f) })));
+        return section(x.title, ...(rows.length ? rows : [el('p', { className: 'meta', textContent: q ? 'No match.' : 'Nothing here yet.' })]));
+      }));
+    }
+    search.oninput = draw;
+    const pick = (id, name) => chip(name, freezerShown === id, () => { freezerShown = id; freezer(true); });
+    show('freezer', appBar('Freezer'),
+      el('div', { className: 'search' }, search),
+      el('div', { className: 'chips scroll' }, pick('', 'All'), ...all.map(f => pick(f.id, f.title)),
+        chip('Manage freezers', false, manageFreezers)),
+      button('Add food', () => itemSheet({ target: 'freezer' })),
+      results, navigation('Freezer'));
+    draw();
+    window.scrollTo(0, at);
+  }
+
+  function manageFreezers() {
+    const all = freezers();
+    // Saves the default freezer too, once there's something to change.
+    const withAll = () => all.reduce(put, plan);
+    const input = el('input', { placeholder: 'New freezer, e.g. Garage' });
+    sheetOf('Your freezers',
+      ...all.map(f => {
+        const name = el('input', { value: f.title, ariaLabel: 'Freezer name' });
+        name.onchange = () => {
+          if (name.value.trim()) savePlan(put(withAll(), { ...f, title: name.value.trim() }));
+        };
+        return el('div', { className: 'manage' }, name, all.length > 1 && el('button', {
+          className: 'link', textContent: 'Remove', ariaLabel: 'Remove ' + f.title,
+          onclick: () => {
+            const to = all.find(x => x.id !== f.id);
+            const moving = food().filter(x => inFreezer(x) === f.id);
+            if (moving.length && !confirm('Move ' + moving.length + (moving.length === 1 ? ' item' : ' items') + ' to ' + to.title + '?')) return;
+            const next = withAll().filter(m => m.id !== f.id).map(m => (moving.includes(m) ? { ...m, freezer: to.id } : m));
+            if (savePlan(next)) manageFreezers();
+          }
+        }));
+      }),
+      el('div', { className: 'manage' }, input, button('Add', () => {
+        const title = input.value.trim();
+        if (title && savePlan([...withAll(), record('freezer-' + uid(), 'freezer', { title, added: Date.now() })])) manageFreezers();
+      }, 'tonal')),
+      button('Done', dismiss));
+  }
+
+  // Checks what's being added to the shopping list or a freezer before saving it.
+  function itemSheet({ target, name = '', portions: count = 1, code = '', words = [], existing, freezerId, after }) {
+    const toFreezer = target === 'freezer';
+    const title = el('input', { value: existing?.title ?? name, placeholder: 'What is it?' });
+    let howMany = existing?.portions ?? count;
+    let where = existing ? inFreezer(existing) : freezerId || freezerShown || freezers()[0].id;
+    const size = el('b', { textContent: howMany });
+    const step = by => { size.textContent = howMany = Math.max(1, Math.min(99, howMany + by)); };
+    const places = el('div', { className: 'chips' });
+    const drawPlaces = () => places.replaceChildren(...freezers().map(f => chip(f.title, where === f.id, () => { where = f.id; drawPlaces(); })));
+    drawPlaces();
+    const taken = from => {
+      capture = { target, portions: howMany, freezerId: where, after };
+      from();
+    };
+    const save = () => {
+      const text = title.value.trim();
+      if (!text) return title.focus();
+      let next = plan;
+      // Remembers the name for this barcode.
+      if (code) next = put(next, record('barcode-' + code, 'barcode', { value: text }));
+      if (!toFreezer) next = addItem(next, text);
+      else {
+        const base = existing || record('frozen-' + uid(), 'frozen', { frozen: Plan.key(new Date()) });
+        next = put(next, { ...base, title: text, portions: howMany, freezer: where });
+      }
+      if (!savePlan(next)) return;
+      after?.();
+      redraw();
+    };
+    sheetOf(existing ? 'Edit' : toFreezer ? 'Add to the freezer' : 'Add to shopping list',
+      el('div', { className: 'manage' }, title),
+      words.length && el('p', { className: 'meta', textContent: 'Tap words from the photo to use them:' }),
+      words.length && el('div', { className: 'chips' }, ...words.map(w => chip(w, false, () => { title.value = (title.value + ' ' + w).trim(); }))),
+      toFreezer && el('div', { className: 'made' }, el('span', { textContent: 'Portions' }),
+        el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), size, button('+', () => step(1), 'step'))),
+      toFreezer && places,
+      button(existing ? 'Save' : toFreezer ? 'Add to the freezer' : 'Add to list', save),
+      !existing && button('Scan barcode', () => taken(() => Native.scanBarcode()), 'tonal'),
+      !existing && button('Take a photo', () => taken(() => Native.itemPhoto()), 'tonal'),
+      existing && button('Add to shopping list', () => {
+        if (savePlan(addItem(plan, existing.title))) redraw();
+      }, 'tonal'),
+      existing && button('Delete', () => { if (savePlan(plan.filter(m => m.id !== existing.id))) redraw(); }, 'text'));
   }
 
   home();
@@ -886,6 +1042,23 @@ const app = (() => {
       if (Shopping.isProduct(product) && plan.find(m => m.id === known)?.value !== product) {
         savePlan(put(plan, record(known, 'product', { value: product })));
       }
+    },
+    barcode(code, error) {
+      if (error) return alert(error);
+      const known = plan.find(m => m.id === 'barcode-' + code)?.value;
+      if (known) return itemSheet({ ...capture, name: known, code });
+      sheetOf('Looking up the barcode…');
+      Native.lookupBarcode(code);
+    },
+    product(code, name, error) {
+      itemSheet({ ...capture, name: name || '', code });
+      if (!name) alert(error || "That barcode isn't listed. Type the name once and Pantry will remember it.");
+    },
+    itemWords(json, error) {
+      if (error) { if (error !== 'cancelled') alert(error); return; }
+      const words = JSON.parse(json);
+      if (!words.length) alert("No words found in that photo. Type the name instead.");
+      itemSheet({ ...capture, words });
     },
     reminderSet(problem) {
       if (problem) alert(problem);
