@@ -40,6 +40,8 @@ const app = (() => {
   let eventsFor = '';
   let calendarNote = '';
   let origin = 'list';
+  // What to tick when an item is added from the Coles screen.
+  let colesTicks = new Map();
 
   // All recipe text goes in through textContent, never as HTML.
   function el(tag, props, ...children) {
@@ -759,11 +761,11 @@ const app = (() => {
     const ticked = item => plan.some(m => m.id === tickId(item) && m.done && m.amount === item.amount);
     const change = next => { if (savePlan(next)) shopping(true); };
 
-    const row = (label, note, done, toggle, search, action) => {
+    const row = (label, note, done, toggle, search, action, id) => {
       const box = el('input', { type: 'checkbox', checked: done, onchange: () => toggle(box.checked) });
       return el('div', { className: done ? 'buy done' : 'buy' },
         el('label', {}, box, el('span', {}, ...label, note && el('small', { textContent: note }))),
-        action, el('a', { className: 'coles', href: Shopping.colesLink(search), textContent: 'Coles', ariaLabel: 'Find ' + search + ' at Coles' }));
+        action, el('button', { className: 'coles', textContent: 'Coles', ariaLabel: 'Find ' + search + ' at Coles', onclick: () => shop(id) }));
     };
     const small = (text, onclick, label) => el('button', { className: 'link', textContent: text, onclick, ariaLabel: label });
 
@@ -774,12 +776,28 @@ const app = (() => {
     };
     input.onkeydown = e => { if (e.key === 'Enter') add(); };
 
+    const tick = (i, done) => {
+      // Old weeks' ticks are no longer needed.
+      const cut = Plan.addDays(days[0], -56);
+      change(put(plan.filter(m => m.of !== 'tick' || m.week >= cut), record(tickId(i), 'tick', { week: days[0], done, amount: i.amount })));
+    };
+    const tickExtra = (id, done) => change(plan.map(m => (m.id === id ? { ...m, done } : m)));
+
+    // Steps through what's left on the Coles website, starting at the tapped item.
+    function shop(startId) {
+      const all = [
+        ...extras.map(e => ({ id: e.id, name: e.title, amount: '', done: e.done, tick: () => tickExtra(e.id, true) })),
+        ...need.map(i => ({ id: tickId(i), name: i.name, amount: i.amount, done: ticked(i), tick: () => tick(i, true) }))
+      ];
+      const queue = all.filter(x => !x.done || x.id === startId);
+      if (!queue.length) return alert('Everything is ticked off.');
+      colesTicks = new Map(queue.map(x => [x.id, x.tick]));
+      Native.coles(JSON.stringify(queue.map(x => ({ id: x.id, name: x.name, amount: x.amount, url: Shopping.colesLink(x.name) }))),
+        Math.max(0, queue.findIndex(x => x.id === startId)));
+    }
+
     const itemRow = i => row([el('b', { textContent: i.amount ? i.amount + ' ' : '' }), i.name], i.recipes.join(', '), ticked(i),
-      done => {
-        // Old weeks' ticks are no longer needed.
-        const cut = Plan.addDays(days[0], -56);
-        change(put(plan.filter(m => m.of !== 'tick' || m.week >= cut), record(tickId(i), 'tick', { week: days[0], done, amount: i.amount })));
-      }, i.name, small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name));
+      done => tick(i, done), i.name, small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name), tickId(i));
 
     const groups = Shopping.ORDER.map(a => [a, need.filter(i => i.aisle === a)]).filter(([, items]) => items.length);
     const text = () => [...extras.filter(e => !e.done).map(e => e.title),
@@ -793,8 +811,9 @@ const app = (() => {
         iconButton('back', 'Next week', move(7), 'icon flip')),
       el('div', { className: 'search' }, input, iconButton('add', 'Add item', add)),
       extras.length && section('My items', ...extras.map(e => row([e.title], '', e.done,
-        done => change(plan.map(m => (m.id === e.id ? { ...e, done } : m))), e.title,
-        small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title)))),
+        done => tickExtra(e.id, done), e.title,
+        small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title), e.id))),
+      (need.length > 0 || extras.length > 0) && button('Shop at Coles', () => shop()),
       ...groups.map(([name, items]) => section(name, ...items.map(itemRow))),
       !list.length && el('p', { className: 'meta empty', textContent: 'Plan some meals for this week and their ingredients appear here.' }),
       have.length && el('details', { className: 'panel' }, el('summary', { textContent: 'Already have (' + have.length + ')' }),
@@ -826,6 +845,9 @@ const app = (() => {
         try { events = JSON.parse(json); } catch { calendarNote = "Couldn't read the calendar."; }
       }
       if (view === 'plan' && !document.querySelector('.scrim')) planner(true);
+    },
+    colesAdded(id) {
+      colesTicks.get(id)?.();
     },
     reminderSet(problem) {
       if (problem) alert(problem);

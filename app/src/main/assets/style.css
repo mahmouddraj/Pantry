@@ -127,7 +127,7 @@ body.plan main { padding-bottom: 88px; }
 .buy input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--primary); }
 .buy small { display: block; color: var(--muted); font-size: 12px; }
 .buy.done label { text-decoration: line-through; color: var(--outline); }
-.coles { flex: none; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; text-decoration: none; }
+.coles { flex: none; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: none; font-size: 13px; color: var(--primary); }
 summary { cursor: pointer; color: var(--primary); font-weight: 500; }
 .warning { width: 100%; margin-bottom: 12px; padding: 12px 16px; border-radius: 12px; text-align: left; background: #ffe0b2; color: #5a3600; }
 body.shop main { padding-bottom: 88px; }

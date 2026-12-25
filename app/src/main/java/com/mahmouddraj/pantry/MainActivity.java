@@ -13,7 +13,6 @@ import android.provider.CalendarContract;
 import android.Manifest;
 import android.content.ContentUris;
 import android.content.ClipboardManager;
-import android.content.ActivityNotFoundException;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.pdf.PdfRenderer;
@@ -81,7 +80,7 @@ public class MainActivity extends Activity {
     private static final int RECIPE_PICK = 6;
     private static final int CALENDAR = 7;
     private static final int NOTIFY = 8;
-    private static final String COLES = "com.coles.android.shopmate";
+    private ColesShop coles;
     private static final int PHOTO_SIZE = 1280;
     private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
     private final AtomicBoolean syncingPhotos = new AtomicBoolean();
@@ -121,8 +120,6 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
                 if ("https".equals(scheme) || "http".equals(scheme)) {
-                    String host = String.valueOf(uri.getHost());
-                    if (host.equals("www.coles.com.au") && openColes(uri)) return true;
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 }
                 return true;
@@ -314,12 +311,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        // Something shared to Pantry should be seen, not hidden behind Coles.
+        if (coles != null && Intent.ACTION_SEND.equals(intent.getAction())) coles.close();
         readShare(intent);
         deliverShare();
     }
 
     @Override
     public void onBackPressed() {
+        if (coles != null) {
+            coles.back();
+            return;
+        }
         web.evaluateJavascript("app.back()", handled -> {
             if (!"true".equals(handled)) finish();
         });
@@ -542,25 +545,6 @@ public class MainActivity extends Activity {
             boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
             call("app.calendarAllowed", granted ? "yes" : "no");
         }
-    }
-
-    // Opens the Coles app. False means it isn't installed, so use the browser.
-    private boolean openColes(Uri link) {
-        Intent app = getPackageManager().getLaunchIntentForPackage(COLES);
-        if (app == null) return false;
-        // One app can't type into another, and Coles may ignore the search in the link,
-        // so the item is always copied, ready to paste.
-        String item = link.getQueryParameter("q");
-        if (item != null) {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("item", item));
-            toast("Copied \u201c" + item + "\u201d. Paste it into Coles search.");
-        }
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, link).setPackage(COLES));
-        } catch (ActivityNotFoundException e) {
-            startActivity(app);
-        }
-        return true;
     }
 
     private File photoFile(String folder, String name) {
@@ -874,6 +858,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncPhotos(String repo, String token, String names) {
             new Thread(() -> MainActivity.this.syncPhotos(repo, token, names)).start();
+        }
+
+        @JavascriptInterface
+        public void coles(String items, int start) {
+            runOnUiThread(() -> {
+                if (coles != null) return;
+                try {
+                    coles = new ColesShop(MainActivity.this, items, start,
+                            id -> call("app.colesAdded", id), () -> coles = null);
+                    root.addView(coles.view);
+                } catch (org.json.JSONException e) {
+                    toast("Couldn't open Coles");
+                }
+            });
         }
 
         @JavascriptInterface
