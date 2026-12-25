@@ -34,3 +34,8 @@ test('a double batch buys twice as much', () => {
   const recipes = [{ id: 'a', title: 'A', servings: '', ingredients: ['500 g beef mince'] }];
   assert.strictEqual(build([{ recipeId: 'a', servings: 0, double: true }], recipes)[0].amount, '1 kg');
 });
+
+test('plurals and aisles for counted vegetables', () => {
+  const list = build([{ recipeId: 'a' }], [{ id: 'a', title: 'A', ingredients: ['1 onion', '1 onion', '2 capsicums'] }]);
+  assert.deepStrictEqual(list.map(i => [i.aisle, i.name]), [['Fruit & veg', 'capsicums'], ['Fruit & veg', 'onions']]);
+});

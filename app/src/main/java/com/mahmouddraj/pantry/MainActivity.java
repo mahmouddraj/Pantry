@@ -559,7 +559,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == NOTIFY) {
             boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
-            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").apply();
+            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").remove("defrost").commit();
             Reminder.schedule(this);
             call("app.reminderSet", granted ? null
                     : "To get reminders, allow Notifications for Pantry in Android Settings \u2192 Apps \u2192 Pantry.");
@@ -984,6 +984,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void itemPhoto() {
             openCamera(ITEM_CAMERA);
+        }
+
+        @JavascriptInterface
+        public void defrost(boolean on) {
+            getSharedPreferences("sync", MODE_PRIVATE).edit().putString("defrost", on ? "on" : "").commit();
+            Reminder.schedule(MainActivity.this);
+            if (on && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+            }
         }
 
         @JavascriptInterface

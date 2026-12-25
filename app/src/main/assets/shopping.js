@@ -44,7 +44,7 @@
     ['Meat & seafood', /\b(chicken|beef|lamb|pork|turkey|bacon|ham|sausages?|mince|steak|brisket|chorizo|prosciutto|fish|salmon|tuna|prawns?|shrimp|calamari|squid|mussels?|barramundi|cod|thighs?|drumsticks?)\b/],
     ['Dairy & eggs', /\b(milk|butter|cream|cheese|yoghurt|yogurt|eggs?|egg (white|yolk)s?|parmesan|mozzarella|feta|ricotta|haloumi|ghee)\b/],
     ['Bakery', /\b(bread|buns?|rolls?|pita|tortillas?|wraps?|naan|shrak|pastry|sourdough|baguette)\b/],
-    ['Fruit & veg', /\b(onions?|shallots?|garlic|ginger|tomato(es)?|potato(es)?|carrots?|celery|capsicum|bell peppers?|chilli(es)?|chili|zucchini|eggplant|cucumber|lettuce|spinach|kale|cabbage|cauliflower|broccoli|mushrooms?|pumpkin|corn|peas|beans?|leeks?|lemons?|limes?|oranges?|apples?|bananas?|berr(y|ies)|strawberr(y|ies)|passionfruit|mango(es)?|kiwi|avocados?|parsley|coriander|mint|basil|dill|rosemary|chives|scallions?|spring onions?|herbs)\b/]
+    ['Fruit & veg', /\b(onions?|shallots?|garlic|ginger|tomato(es)?|potato(es)?|carrots?|celery|capsicums?|bell peppers?|chilli(es)?|chili|zucchinis?|eggplant|cucumbers?|lettuce|spinach|kale|cabbage|cauliflower|broccoli|mushrooms?|pumpkin|corn|peas|beans?|leeks?|lemons?|limes?|oranges?|apples?|bananas?|berr(y|ies)|strawberr(y|ies)|passionfruit|mango(es)?|kiwi|avocados?|parsley|coriander|mint|basil|dill|rosemary|chives|scallions?|spring onions?|herbs)\b/]
   ];
   const ORDER = ['Fruit & veg', 'Meat & seafood', 'Dairy & eggs', 'Bakery', 'Pantry', 'Herbs & spices', 'Frozen', 'Other'];
   const aisle = name => (AISLES.find(([, pattern]) => pattern.test(name)) || ['Other'])[0];
@@ -75,6 +75,12 @@
         if (part.name !== part.key) item.name = part.name;
         item.recipes.add(recipe.title);
         if (part.quantity) item.totals.set(part.unit, (item.totals.get(part.unit) || 0) + part.quantity);
+      }
+    }
+    // "1 onion" twice is 2 onions.
+    for (const i of items.values()) {
+      if (i.totals.get('') > 1 && i.name === i.key && /(onion|carrot|lemon|lime|tomato|potato|egg|capsicum|zucchini|apple|banana)$/.test(i.name)) {
+        i.name += /to$/.test(i.name) ? 'es' : 's';
       }
     }
     return [...items.values()].map(i => ({

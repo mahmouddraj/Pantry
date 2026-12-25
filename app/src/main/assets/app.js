@@ -202,6 +202,10 @@ const app = (() => {
       el('div', { className: 'panel' }, el('h3', { textContent: 'Your recipes' }),
         button('Back up recipes', () => Native.exportBackup(JSON.stringify([...recipes, ...plan])), 'tonal'),
         button('Restore from backup', () => Native.importBackup(), 'tonal')),
+      el('div', { className: 'panel' }, el('h3', { textContent: 'Try it out' }),
+        el('p', { className: 'meta', textContent: 'Made-up recipes, meals, freezer food and shopping items. They sync like real ones.' }),
+        button('Load sample data', loadSample, 'tonal'),
+        button('Remove sample data', removeSample, 'text')),
       el('div', { className: 'panel' }, el('h3', { textContent: 'App' }),
         el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() }),
         button('Check for update', () => {
@@ -212,6 +216,24 @@ const app = (() => {
         el('p', { className: 'meta', textContent: 'Logs include the links you imported and error messages, but not your token.' }),
         button('Share logs', () => Native.shareLog(), 'tonal'),
         button('Clear logs', () => { Native.clearLog(); alert('Logs cleared'); }, 'text')));
+  }
+
+  function loadSample() {
+    if ([...recipes, ...plan].some(Sample.isSample)) return alert('The sample data is already loaded.');
+    const sample = Sample.make(Plan.key(new Date()), Plan.addDays);
+    // Keeps the freezers you already have alongside the sample one.
+    if (persist([...recipes, ...sample.recipes]) && savePlan(sample.records.reduce(put, freezers().reduce(put, plan)))) {
+      weekOf = Plan.key(new Date());
+      planner();
+    }
+  }
+
+  function removeSample() {
+    if (!confirm('Remove all the sample entries?')) return;
+    const rest = plan.filter(m => !Sample.isSample(m))
+      // Anything of yours in the sample freezer moves to another.
+      .map(m => (m.of === 'frozen' && m.freezer === 'sample-freezer' ? { ...m, freezer: 'freezer-main' } : m));
+    if (persist(recipes.filter(r => !Sample.isSample(r))) && savePlan(rest)) alert('Sample data removed.');
   }
 
   const PLURALS = { Breakfast: 'Breakfast', Main: 'Mains', Side: 'Sides', Dessert: 'Desserts', Snack: 'Snacks' };
@@ -295,6 +317,7 @@ const app = (() => {
     show('list', header,
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
       tokenWarning(),
+      ...usedCards(),
       el('div', { className: 'search' }, search, iconButton('filter', 'Filter', () => filterSheet(tagged, draw))),
       courses, active, results,
       el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'),
@@ -617,6 +640,7 @@ const app = (() => {
     const people = el('b');
     const days = el('div', { className: 'chips' });
     const reminders = el('div', { className: 'chips' });
+    const defrost = el('div', { className: 'chips' });
     function draw() {
       people.textContent = household() || 'Recipe';
       days.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(n => chip(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][n], cookingDays().includes(n), () => {
@@ -625,6 +649,8 @@ const app = (() => {
       })));
       reminders.replaceChildren(...[['Off', ''], ['7 am', '7'], ['12 pm', '12'], ['3 pm', '15']].map(([label, hour]) =>
         chip(label, setting('remind') === hour, () => { Native.remind?.(hour); draw(); })));
+      defrost.replaceChildren(...[['Off', ''], ['8 pm', 'on']].map(([label, value]) =>
+        chip(label, setting('defrost') === value, () => { Native.defrost?.(value === 'on'); draw(); })));
     }
     const step = by => { setHousehold(Math.max(0, Math.min(20, household() + by))); draw(); };
     draw();
@@ -633,7 +659,8 @@ const app = (() => {
         el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), people, button('+', () => step(1), 'step'))),
       el('h3', { textContent: 'Plan dinners on' }), days,
       el('h3', { textContent: 'Remind me what’s for dinner' }), reminders,
-      el('p', { className: 'meta', textContent: 'The reminder is for this phone only.' }),
+      el('h3', { textContent: 'Remind me to defrost, the night before' }), defrost,
+      el('p', { className: 'meta', textContent: 'Reminders are for this phone only.' }),
       button('Done', dismiss));
   }
 
@@ -662,7 +689,7 @@ const app = (() => {
   }
 
   const storeHalf = m => itemSheet({
-    target: 'freezer', name: recipeOf(m)?.title || m.title, portions: m.servings || 2,
+    target: 'freezer', name: recipeOf(m)?.title || m.title, portions: m.servings || 2, ready: true,
     after: () => savePlan(plan.map(x => (x.id === m.id ? { ...x, stored: true } : x)))
   });
 
@@ -685,8 +712,8 @@ const app = (() => {
     const drawWhen = () => when.replaceChildren(...[['Dinner', false], ['Lunch', true]].map(([name, value]) =>
       chip(name, lunch === value, () => { lunch = value; drawWhen(); })));
     drawWhen();
-    const choose = (recipe, title) => {
-      if (savePlan([...(replacing ? without(plan, replacing) : plan), { ...meal(day, recipe, title), lunch }])) planner();
+    const choose = (recipe, title, extra) => {
+      if (savePlan([...(replacing ? without(plan, replacing) : plan), { ...meal(day, recipe, title), lunch, ...extra }])) planner();
     };
     function draw() {
       const q = search.value.trim().toLowerCase();
@@ -695,7 +722,7 @@ const app = (() => {
       list.replaceChildren(
         ...[q && search.value.trim(), !q && 'Leftovers', !q && 'Eating out'].filter(Boolean)
           .map(title => el('button', { className: 'pick note', textContent: '+ ' + title, onclick: () => choose(null, title) })),
-        ...food().filter(f => f.title.toLowerCase().includes(q)).map(f => el('button', { className: 'pick', onclick: () => choose(null, 'From freezer: ' + f.title) },
+        ...food().filter(f => f.title.toLowerCase().includes(q)).map(f => el('button', { className: 'pick', onclick: () => choose(null, 'From freezer: ' + f.title, { freezerId: f.id }) },
           el('span', { textContent: '❄ ' + f.title }), el('small', { textContent: freezerName(f.freezer) }))),
         ...found.map(r => el('button', { className: 'pick', onclick: () => choose(r) },
           el('span', { textContent: r.title }), el('small', { textContent: r.minutes ? duration(r.minutes) : '' }))));
@@ -739,6 +766,44 @@ const app = (() => {
     return type === 'Vegetarian' ? '' : type;
   };
 
+  const servingsNeeded = () => household() || 1;
+
+  // Ready meals for busy nights, oldest first, counting what's already promised to other days.
+  function fromFreezerFor(days) {
+    const today = Plan.key(new Date());
+    const promised = meals().filter(m => m.freezerId && !m.used && m.date >= today).map(m => m.freezerId);
+    const spare = food().filter(f => f.ready && !promised.includes(f.id) && f.portions >= servingsNeeded());
+    return days.slice(0, spare.length).map((day, i) => ({
+      ...meal(day, null, 'From freezer: ' + spare[i].title), freezerId: spare[i].id
+    }));
+  }
+
+  // Asks about freezer meals whose time has passed, so the counts stay right.
+  function usedCards() {
+    const now = new Date();
+    const today = Plan.key(now);
+    const due = meals().filter(m => m.freezerId && !m.used &&
+      (m.date < today || (m.date === today && now.getHours() >= (m.lunch ? 13 : 18))));
+    return due.map(m => {
+      const f = food().find(x => x.id === m.freezerId);
+      if (!f) return false;
+      const use = count => {
+        const left = f.portions - count;
+        let next = plan.map(x => (x.id === m.id ? { ...x, used: true } : x));
+        next = left > 0 ? put(next, { ...f, portions: left }) : next.filter(x => x.id !== f.id);
+        if (left <= 0 && count && confirm('That was the last of the ' + f.title + '. Add it to the shopping list?')) next = addItem(next, f.title);
+        if (savePlan(next)) redraw();
+      };
+      const some = Math.min(f.portions, servingsNeeded());
+      return el('div', { className: 'panel ask' },
+        el('p', { textContent: 'Did you use the ' + f.title + ' from the freezer on ' + dayName(m.date) + '?' }),
+        el('div', { className: 'chips' },
+          chip('Used ' + portions(some), false, () => use(some)),
+          some < f.portions && chip('Used all ' + f.portions, false, () => use(f.portions)),
+          chip('Not used', false, () => use(0))));
+    }).filter(Boolean);
+  }
+
   // Fills the empty days from today on with dinners.
   function fillWeek(days) {
     const today = Plan.key(new Date());
@@ -747,11 +812,14 @@ const app = (() => {
     const mains = recipes.filter(Recipe.isDinner);
     if (!mains.length) return alert('Add some main meals first. Only recipes marked Main are suggested.');
     const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
-    const picks = Plan.suggest(empty, mains, new Set(empty.filter(d => Plan.busy(events, d))),
+    const busy = empty.filter(d => Plan.busy(events, d));
+    const thawed = fromFreezerFor(busy);
+    const rest = empty.filter(d => !thawed.some(m => m.date === d));
+    const picks = Plan.suggest(rest, mains, new Set(busy),
       chosen(days[0], days[6]), chosen(Plan.addDays(days[0], -7), Plan.addDays(days[0], -1)), today,
       Math.random, protein, Object.fromEntries(meals().filter(m => !m.lunch).map(m => [m.date, recipeOf(m) || recipeOf(plan.find(x => x.id === m.leftoverOf) || {})])
         .filter(([, r]) => r).map(([date, r]) => [date, protein(r)])));
-    const added = Object.entries(picks).map(([day, r]) => meal(day, r));
+    const added = [...thawed, ...Object.entries(picks).map(([day, r]) => meal(day, r))];
     if (!savePlan([...plan, ...added])) return;
     planner();
     if (added.length < empty.length) alert('Not enough different mains for every day. Add more recipes, or fill the gaps yourself.');
@@ -777,6 +845,7 @@ const app = (() => {
         el('button', { className: 'link', textContent: dayName(days[0], short) + ' – ' + dayName(days[6], short),
           onclick: () => { weekOf = today; planner(); } }),
         iconButton('back', 'Next week', move(7), 'icon flip')),
+      ...usedCards(),
       button('Plan my week', () => fillWeek(days)),
       button('Plan settings', planSettings, 'text'),
       !connected && button('Use my calendar', () => loadEvents(days, true), 'tonal'),
@@ -928,7 +997,7 @@ const app = (() => {
         const rows = shown.filter(f => inFreezer(f) === x.id).map(f => el('div', { className: 'buy' },
           el('button', { className: 'food', onclick: () => itemSheet({ target: 'freezer', existing: f }) },
             el('b', { textContent: f.title }),
-            el('small', { textContent: portions(f.portions) + ' · frozen ' + dayName(f.frozen, { day: 'numeric', month: 'short', year: 'numeric' }) })),
+            el('small', { textContent: (f.ready ? 'Ready meal · ' : '') + portions(f.portions) + ' · frozen ' + dayName(f.frozen, { day: 'numeric', month: 'short', year: 'numeric' }) })),
           f.frozen < old && el('span', { className: 'badge', textContent: 'Use soon' }),
           el('button', { className: 'coles', textContent: 'Use 1', ariaLabel: 'Use one ' + f.title, onclick: () => useOne(f) })));
         return section(x.title, ...(rows.length ? rows : [el('p', { className: 'meta', textContent: q ? 'No match.' : 'Nothing here yet.' })]));
@@ -976,8 +1045,13 @@ const app = (() => {
   }
 
   // Checks what's being added to the shopping list or a freezer before saving it.
-  function itemSheet({ target, name = '', portions: count = 1, code = '', words = [], existing, freezerId, after }) {
+  function itemSheet({ target, name = '', portions: count = 1, code = '', words = [], existing, freezerId, after, ready: cooked = false }) {
     const toFreezer = target === 'freezer';
+    let ready = existing ? !!existing.ready : cooked;
+    const kinds = el('div', { className: 'chips' });
+    const drawKinds = () => kinds.replaceChildren(...[['Ready meal', true], ['Ingredient', false]].map(([label, value]) =>
+      chip(label, ready === value, () => { ready = value; drawKinds(); })));
+    drawKinds();
     const title = el('input', { value: existing?.title ?? name, placeholder: 'What is it?' });
     let howMany = existing?.portions ?? count;
     let where = existing ? inFreezer(existing) : freezerId || freezerShown || freezers()[0].id;
@@ -987,7 +1061,7 @@ const app = (() => {
     const drawPlaces = () => places.replaceChildren(...freezers().map(f => chip(f.title, where === f.id, () => { where = f.id; drawPlaces(); })));
     drawPlaces();
     const taken = from => {
-      capture = { target, portions: howMany, freezerId: where, after };
+      capture = { target, portions: howMany, freezerId: where, after, ready };
       from();
     };
     const save = () => {
@@ -999,7 +1073,7 @@ const app = (() => {
       if (!toFreezer) next = addItem(next, text);
       else {
         const base = existing || record('frozen-' + uid(), 'frozen', { frozen: Plan.key(new Date()) });
-        next = put(next, { ...base, title: text, portions: howMany, freezer: where });
+        next = put(next, { ...base, title: text, portions: howMany, freezer: where, ready });
       }
       if (!savePlan(next)) return;
       after?.();
@@ -1012,6 +1086,7 @@ const app = (() => {
       toFreezer && el('div', { className: 'made' }, el('span', { textContent: 'Portions' }),
         el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), size, button('+', () => step(1), 'step'))),
       toFreezer && places,
+      toFreezer && kinds,
       button(existing ? 'Save' : toFreezer ? 'Add to the freezer' : 'Add to list', save),
       !existing && !toFreezer && button('Scan barcode', () => taken(() => Native.scanBarcode()), 'tonal'),
       !existing && button('Take a photo', () => taken(() => Native.itemPhoto()), 'tonal'),
