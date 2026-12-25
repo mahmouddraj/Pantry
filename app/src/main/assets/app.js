@@ -27,6 +27,10 @@ const app = (() => {
   let reason = '';
   let partial = null;
 
+  // Android shows these as its own dialogs. The parts are title, message and button names.
+  const say = (title, message = '') => alert([title, message].join('\u0001'));
+  const ask = (title, message, yes, no = 'Cancel') => confirm([title, message, yes, no].join('\u0001'));
+
   const theme = dark => document.documentElement.classList.toggle('dark', !!dark);
   theme(Native.dark?.());
 
@@ -108,7 +112,7 @@ const app = (() => {
 
   function write(live, dead, meals = plan) {
     if (broken || !Native.save(JSON.stringify([...live, ...meals, ...dead]))) {
-      alert("Couldn't save. Nothing was changed.");
+      say("Couldn't save", 'Nothing was changed. Please try again.');
       return false;
     }
     recipes = live;
@@ -195,7 +199,7 @@ const app = (() => {
     const sheet = el('div', { className: 'sheet' },
       el('h2', { textContent: 'Add a recipe' }),
       field('Recipe link', link),
-      button('Import from link', () => { if (Recipe.firstUrl(link.value)) { closeSheet(); importLink(link.value); } else alert("That doesn't look like a link."); }),
+      button('Import from link', () => { if (Recipe.firstUrl(link.value)) { closeSheet(); importLink(link.value); } else say('Check the link', 'Paste the full web address of the recipe.'); }),
       button('Take a photo', act(() => scan(() => Native.takePhoto())), 'tonal'),
       button('Choose photos or PDF', act(() => scan(() => Native.pickFiles())), 'tonal'),
       button('Paste recipe text', act(() => paste()), 'text'),
@@ -237,7 +241,7 @@ const app = (() => {
         el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() })),
       group('Help',
         listRow('share', 'Share logs', 'Includes imported links and errors, not your token', () => Native.shareLog()),
-        listRow('clear', 'Clear logs', '', () => { Native.clearLog(); alert('Logs cleared'); }),
+        listRow('clear', 'Clear logs', '', () => { Native.clearLog(); say('Logs cleared'); }),
         listRow('add', 'Load sample data', 'Made-up entries that sync like real ones', loadSample),
         listRow('clear', 'Remove sample data', '', removeSample)));
   }
@@ -251,7 +255,7 @@ const app = (() => {
       field('GitHub token', token),
       button('Save and sync', () => {
         const name = repo.value.trim();
-        if (name && !/^[\w.-]+\/[\w.-]+$/.test(name)) return alert('Enter the repo as owner/name, for example yourname/pantry-data');
+        if (name && !/^[\w.-]+\/[\w.-]+$/.test(name)) return say('Check the repo name', 'Enter it as owner/name, for example yourname/pantry-data.');
         Native.setSetting('repo', name);
         Native.setSetting('token', token.value.trim());
         closeSheet();
@@ -271,8 +275,8 @@ const app = (() => {
       button('Send invite', () => {
         const own = !token.value.trim();
         const code = Sync.invite(setting('repo'), token.value.trim() || setting('token'));
-        if (!code) return alert("That doesn't look like a GitHub token.");
-        if (own && !confirm('Send your own token? To remove access later you would have to replace it.')) return;
+        if (!code) return say('Check the token', "That doesn't look like a GitHub token. Copy it again from GitHub.");
+        if (own && !ask('Send your own token?', 'To remove their access later, you would have to replace your token.', 'Send mine')) return;
         Native.setSetting('familyToken', token.value.trim());
         closeSheet();
         Native.share('Join our Pantry!\n\n1. Install the app: ' + DOWNLOAD
@@ -289,19 +293,19 @@ const app = (() => {
 
   function join(text) {
     const found = Sync.readInvite(text);
-    if (!found) return alert("That invite isn't complete. Copy the whole message and try again.");
-    if (!confirm('Sync this phone with ' + found.repo + '?\n\nWhat is already on this phone will be shared with them. Only join if a family member sent this.')) return;
+    if (!found) return say("Invite isn't complete", 'Copy the whole message and try again.');
+    if (!ask('Join this family?', 'This phone will sync with ' + found.repo + '. What is already on it will be shared with them.\n\nOnly join if a family member sent the invite.', 'Join')) return;
     Native.setSetting('repo', found.repo);
     Native.setSetting('token', found.token);
     Native.setSetting('tokenExpiry', '');
     closeSheet();
     home();
     syncNow();
-    alert('Joined. Recipes will appear in a moment.');
+    say("You're in", 'Recipes will appear in a moment.');
   }
 
   function loadSample() {
-    if ([...recipes, ...plan].some(Sample.isSample)) return alert('The sample data is already loaded.');
+    if ([...recipes, ...plan].some(Sample.isSample)) return say('Already loaded', 'The sample data is already in your app.');
     const sample = Sample.make(Plan.key(new Date()), Plan.addDays);
     // Keeps the freezers you already have alongside the sample one.
     if (persist([...recipes, ...sample.recipes]) && savePlan(sample.records.reduce(put, freezers().reduce(put, plan)))) {
@@ -311,11 +315,11 @@ const app = (() => {
   }
 
   function removeSample() {
-    if (!confirm('Remove all the sample entries?')) return;
+    if (!ask('Remove sample data?', 'Only the made-up entries are removed. Your own stay.', 'Remove')) return;
     const rest = plan.filter(m => !Sample.isSample(m))
       // Anything of yours in the sample freezer moves to another.
       .map(m => (m.of === 'frozen' && m.freezer === 'sample-freezer' ? { ...m, freezer: 'freezer-main' } : m));
-    if (persist(recipes.filter(r => !Sample.isSample(r))) && savePlan(rest)) alert('Sample data removed.');
+    if (persist(recipes.filter(r => !Sample.isSample(r))) && savePlan(rest)) say('Sample data removed');
   }
 
   const PLURALS = { Breakfast: 'Breakfast', Main: 'Mains', Side: 'Sides', Dessert: 'Desserts', Snack: 'Snacks' };
@@ -420,6 +424,7 @@ const app = (() => {
     header.append(iconButton('more', 'Settings', settings));
     show('discover', header,
       tokenWarning(),
+      !recipes.length && !setting('repo') && button('Join your family with an invite', joinSheet, 'text'),
       ...usedCards(),
       el('div', { className: 'chips scroll sources' }, ...sources().map(x => chip(x.name, x.home === site.home, () => use(x.home))),
         chip('+ Add site', false, sourceSheet)),
@@ -448,7 +453,7 @@ const app = (() => {
           const url = new URL(/^https?:\/\//i.test(typed) ? typed : 'https://' + typed);
           if (url.hostname.includes('.')) home = 'https://' + url.hostname + '/';
         } catch { /* said below */ }
-        if (!home) return alert("That doesn't look like a website address.");
+        if (!home) return say('Check the address', 'Enter a website such as recipetineats.com.');
         const known = sources().find(x => hostName(x.home) === hostName(home));
         if (!known && !share('sources', [...myHomes(), home])) return;
         closeSheet();
@@ -601,7 +606,7 @@ const app = (() => {
         el('p', { textContent: c.text }),
         button('Delete', () => {
           const removedComments = [...(current(r).removedComments || []), c.date];
-          if (confirm('Delete this comment?') && update(current(r), { comments: all.filter((_, j) => j !== i), removedComments })) draw();
+          if (ask('Delete comment?', "This can't be undone.", 'Delete') && update(current(r), { comments: all.filter((_, j) => j !== i), removedComments })) draw();
         }, 'link'))));
     }
     draw();
@@ -667,7 +672,7 @@ const app = (() => {
         r.nutrition?.length && el('section', { className: 'panel' }, el('h3', { textContent: 'Nutrition per serving' }),
           el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => [el('dt', { textContent: label }), el('dd', { textContent: amount })]))),
         button('Delete recipe', () => {
-          if (confirm('Delete this recipe?') && persist(recipes.filter(x => x.id !== r.id))) leave();
+          if (ask('Delete ' + r.title + '?', "It will be removed from every synced phone. This can't be undone.", 'Delete') && persist(recipes.filter(x => x.id !== r.id))) leave();
         }, 'text'))
     };
     const tabs = el('div', { className: 'tabs', role: 'tablist' });
@@ -765,7 +770,7 @@ const app = (() => {
     const cancel = () => (saved ? detail(saved) : home());
     show('edit', appBar(saved ? 'Edit recipe' : 'New recipe', cancel), ...form,
       button('Save', () => {
-        if (!text('title')) return alert('Give the recipe a name.');
+        if (!text('title')) return say('Name needed', 'Give the recipe a name before saving.');
         const next = {
           ...old,
           id: old.id || crypto.randomUUID?.() || String(Date.now() + Math.random()),
@@ -788,7 +793,7 @@ const app = (() => {
         for (const key of ['type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
         if (course !== tags.course) next.course = course;
         const twin = !saved && Recipe.duplicate(next, recipes);
-        if (twin && !confirm('You already have "' + twin.title + '". Save another copy?')) return;
+        if (twin && !ask('Already saved', 'You already have "' + twin.title + '". Save another copy?', 'Save copy')) return;
         if (persist([...recipes.filter(x => x.id !== next.id), next])) detail(next);
       }),
       button('Cancel', cancel, 'text'));
@@ -806,7 +811,7 @@ const app = (() => {
       button('Read recipe', () => {
         const recipe = Recipe.parseText(box.value, '', url) || Recipe.parseCaption(box.value, url);
         if (recipe) return edit(recipe);
-        alert('Add an "Ingredients" line and a "Method" line above those parts.');
+        say("Couldn't read the recipe", 'Add an "Ingredients" line and a "Method" line above those parts.');
       }),
       button('Cancel', home, 'text'));
   }
@@ -815,12 +820,12 @@ const app = (() => {
     // An invite shared to the app. Checked first, so it is never logged or fetched.
     if (/PANTRY-[\w-]{20}/.test(text)) return join(text);
     const url = Recipe.firstUrl(text);
-    if (!url) return alert("That doesn't look like a link.");
+    if (!url) return say('Check the link', 'Paste the full web address of the recipe.');
     waiting = url;
     log('import: ' + url.split('?')[0]);
     if (/^https?:\/\/([\w-]+\.)*(tiktok|instagram)\.com[\/?#]/i.test(url)) {
       home();
-      return alert("TikTok and Instagram links aren't supported. Share a screenshot of the recipe instead.");
+      return say('Link not supported', "TikTok and Instagram links don't work. Share a screenshot of the recipe instead.");
     }
     show('loading', appBar('Importing', home), el('div', { className: 'progress' }), el('p', { textContent: 'Fetching the recipe…' }));
     Native.fetch(url);
@@ -903,7 +908,7 @@ const app = (() => {
     const start = Plan.key(new Date());
     sheetOf('Add to which day?', el('div', { className: 'chips' }, ...Array.from({ length: 14 }, (_, i) => Plan.addDays(start, i)).map(day =>
       chip(dayName(day), false, () => {
-        if (savePlan([...plan, meal(day, r)])) { closeSheet(); weekOf = day; alert('Added to ' + dayName(day) + '.'); }
+        if (savePlan([...plan, meal(day, r)])) { closeSheet(); weekOf = day; say('Added to your plan', dayName(day)); }
       }))));
   }
 
@@ -926,7 +931,7 @@ const app = (() => {
     const next = Plan.addDays(m.date, 1);
     // Lunch sits alongside whatever's planned. Dinner takes its place.
     const there = lunch ? [] : meals().filter(x => x.date === next && !x.lunch);
-    if (there.length && !confirm(dayName(next) + ' already has ' + there.map(x => x.title).join(', ') + '. Replace with leftovers?')) return;
+    if (there.length && !ask('Replace ' + dayName(next) + '?', 'It already has ' + there.map(x => x.title).join(', ') + '. Put leftovers there instead?', 'Replace', 'Keep')) return;
     const kept = there.reduce(without, plan);
     const leftovers = { ...meal(next, null, 'Leftovers: ' + (recipeOf(m)?.title || m.title)), leftoverOf: m.id, lunch };
     if (savePlan([...kept.map(x => (x.id === m.id ? { ...x, double: true } : x)), leftovers])) planner(true);
@@ -1020,7 +1025,7 @@ const app = (() => {
         const left = f.portions - count;
         let next = plan.map(x => (x.id === m.id ? { ...x, used: true } : x));
         next = left > 0 ? put(next, { ...f, portions: left }) : next.filter(x => x.id !== f.id);
-        if (left <= 0 && count && confirm('That was the last of the ' + f.title + '. Add it to the shopping list?')) next = addItem(next, f.title);
+        if (left <= 0 && count && ask('All used up', 'That was the last of the ' + f.title + '. Add it to the shopping list?', 'Add', 'Not now')) next = addItem(next, f.title);
         if (savePlan(next)) redraw();
       };
       const some = Math.min(f.portions, servingsNeeded());
@@ -1037,9 +1042,9 @@ const app = (() => {
   function fillWeek(days) {
     const today = Plan.key(new Date());
     const empty = days.filter(d => d >= today && cookingDays().includes(Plan.parse(d).getDay()) && !plan.some(m => m.date === d && !m.lunch));
-    if (!empty.length) return alert('Every cooking day left in this week has a meal. Remove one to get a new suggestion.');
+    if (!empty.length) return say('Week is already planned', 'Remove a meal to get a new suggestion.');
     const mains = recipes.filter(Recipe.isDinner);
-    if (!mains.length) return alert('Add some main meals first. Only recipes marked Main are suggested.');
+    if (!mains.length) return say('No main meals yet', 'Add some recipes marked Main, then plan your week.');
     const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
     const busy = empty.filter(d => Plan.busy(events, d));
     const thawed = fromFreezerFor(busy);
@@ -1051,7 +1056,7 @@ const app = (() => {
     const added = [...thawed, ...Object.entries(picks).map(([day, r]) => meal(day, r))];
     if (!savePlan([...plan, ...added])) return;
     planner();
-    if (added.length < empty.length) alert('Not enough different mains for every day. Add more recipes, or fill the gaps yourself.');
+    if (added.length < empty.length) say('Some days are still empty', 'There are not enough different main meals. Add more recipes, or fill the gaps yourself.');
   }
 
   function loadEvents(days, ask) {
@@ -1152,7 +1157,7 @@ const app = (() => {
         ...need.map(i => ({ id: tickId(i), key: i.key, name: i.name, amount: i.amount, done: ticked(i), tick: () => tick(i, true) }))
       ];
       const queue = all.filter(x => !x.done || x.id === startId);
-      if (!queue.length) return alert('Everything is ticked off.');
+      if (!queue.length) return say('All done', 'Everything on the list is ticked off.');
       colesTicks = new Map(queue.map(x => [x.id, x]));
       const usual = x => plan.find(m => m.id === 'product-' + x.key)?.value;
       Native.coles(JSON.stringify(queue.map(x => ({ id: x.id, name: x.name, amount: x.amount,
@@ -1270,7 +1275,7 @@ const app = (() => {
           onclick: () => {
             const to = all.find(x => x.id !== f.id);
             const moving = food().filter(x => inFreezer(x) === f.id);
-            if (moving.length && !confirm('Move ' + moving.length + (moving.length === 1 ? ' item' : ' items') + ' to ' + to.title + '?')) return;
+            if (moving.length && !ask('Move to ' + to.title + '?', moving.length + (moving.length === 1 ? ' item' : ' items') + ' will be moved.', 'Move')) return;
             const next = withAll().filter(m => m.id !== f.id).map(m => (moving.includes(m) ? { ...m, freezer: to.id } : m));
             if (savePlan(next)) manageFreezers();
           }
@@ -1387,7 +1392,7 @@ const app = (() => {
       findPictures();
     },
     barcode(code, error) {
-      if (error) return alert(error);
+      if (error) return say('Something went wrong', error);
       const known = plan.find(m => m.id === 'barcode-' + code)?.value;
       if (known) return itemSheet({ ...capture, name: known, code });
       sheetOf('Looking up the barcode…');
@@ -1395,16 +1400,16 @@ const app = (() => {
     },
     product(code, name, error) {
       itemSheet({ ...capture, name: name || '', code });
-      if (!name) alert(error || "That barcode isn't listed. Type the name once and Pantry will remember it.");
+      if (!name) say('Barcode not found', error || 'Type the name once and Pantry will remember it.');
     },
     itemWords(json, error) {
-      if (error) { if (error !== 'cancelled') alert(error); return; }
+      if (error) { if (error !== 'cancelled') say('Something went wrong', error); return; }
       const words = JSON.parse(json);
-      if (!words.length) alert("No words found in that photo. Type the name instead.");
+      if (!words.length) say('No words found', 'Type the name instead.');
       itemSheet({ ...capture, words });
     },
     reminderSet(problem) {
-      if (problem) alert(problem);
+      if (problem) say('Reminder not set', problem);
       if (document.querySelector('.sheet')) planSettings();
     },
     calendarAllowed(answer) {
@@ -1439,21 +1444,21 @@ const app = (() => {
       if (!(view === 'list' || view === 'detail' || (view === 'loading' && waiting === 'scan'))) return;
       if (error || !text || !text.trim()) {
         home();
-        if (error !== 'cancelled') alert(error || 'No text found. Try a sharper, well-lit photo.');
+        if (error !== 'cancelled') say("Couldn't read the photo", error || 'No text found. Try a sharper, well-lit photo.');
         return;
       }
       const recipe = Recipe.parseText(text, '', '') || Recipe.parseCaption(text, '');
       if (recipe) {
         edit(recipe);
-        alert('Check the scanned text before saving.');
+        say('Check before saving', 'Scanned text can have mistakes.');
         return;
       }
       paste('', text);
-      alert('Add an "Ingredients" line and a "Method" line above those parts, then tap Read recipe.');
+      say('One more step', 'Add an "Ingredients" line and a "Method" line above those parts, then tap Read recipe.');
     },
     shared: importLink,
     photoAdded(name, error) {
-      if (error) { if (error !== 'cancelled') alert(error); return; }
+      if (error) { if (error !== 'cancelled') say('Something went wrong', error); return; }
       if (view === 'edit') onPhoto?.(name);
     },
     photosSynced(downloaded, error) {
@@ -1493,18 +1498,18 @@ const app = (() => {
       const recipe = (html && Recipe.parseRecipe(html, url)) || partial;
       if (recipe) {
         review(recipe);
-        if (!Recipe.complete(recipe)) alert('Part of this recipe is missing. Add it from the page before saving.');
+        if (!Recipe.complete(recipe)) say('Part of the recipe is missing', 'Add it from the web page before saving.');
         return;
       }
       paste(url);
-      alert("Couldn't read a recipe from that page (" + reason + '). You can copy it from your browser and paste it here.');
+      say("Couldn't read the recipe", 'Copy it from your browser and paste it here.\n\nReason: ' + reason);
     },
     restored(json) {
       let incoming;
       try { incoming = JSON.parse(json); } catch { incoming = null; }
       const valid = r => r && typeof r.id === 'string' && typeof r.title === 'string' &&
         Array.isArray(r.ingredients) && Array.isArray(r.steps);
-      if (!Array.isArray(incoming) || !incoming.every(valid)) return alert("That isn't a Pantry backup.");
+      if (!Array.isArray(incoming) || !incoming.every(valid)) return say('Wrong file', "That isn't a Pantry backup.");
       const ids = new Set(incoming.map(r => r.id));
       const planned = incoming.filter(isMeal);
       if (planned.length && !savePlan([...plan.filter(m => !ids.has(m.id)), ...planned])) return;

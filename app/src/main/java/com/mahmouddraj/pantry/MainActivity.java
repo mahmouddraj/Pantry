@@ -25,6 +25,7 @@ import android.os.Bundle;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsResult;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -117,7 +118,18 @@ public class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);
         web.addJavascriptInterface(new Bridge(), "Native");
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            // Our own dialogs, so they have a proper title instead of "file://".
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                return dialog(message, result, false);
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                return dialog(message, result, true);
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             // Only the bundled page may load here, because it can reach the native bridge.
             @Override
@@ -157,6 +169,23 @@ public class MainActivity extends Activity {
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
         if (state == null) readShare(getIntent());
+    }
+
+    private boolean dialog(String message, JsResult result, boolean choice) {
+        if (isFinishing()) {
+            result.cancel();
+            return true;
+        }
+        String[] part = message.split("\u0001", -1);
+        android.app.AlertDialog.Builder box = new android.app.AlertDialog.Builder(this)
+                .setTitle(part.length > 1 ? part[0] : "Pantry")
+                .setPositiveButton(part.length > 2 ? part[2] : "OK", (d, w) -> result.confirm())
+                .setOnCancelListener(d -> result.cancel());
+        String body = part.length > 1 ? part[1] : message;
+        if (!body.isEmpty()) box.setMessage(body);
+        if (choice) box.setNegativeButton(part.length > 3 ? part[3] : "Cancel", (d, w) -> result.cancel());
+        box.show();
+        return true;
     }
 
     // The choice in Settings wins over the phone's own setting.
