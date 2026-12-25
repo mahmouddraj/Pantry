@@ -678,7 +678,7 @@ public class MainActivity extends Activity {
             if ("/web".equals(uri.getPath())) {
                 String address = uri.getQueryParameter("u");
                 file = photoFile("webphotos", UUID.nameUUIDFromBytes(address.getBytes(StandardCharsets.UTF_8)) + ".jpg");
-                if (!file.exists()) {
+                if (file.length() == 0) {
                     URL url = new URL(address);
                     if (!url.getProtocol().equals("https")) throw new IOException("Not secure");
                     HttpURLConnection c = (HttpURLConnection) url.openConnection();
@@ -689,7 +689,10 @@ public class MainActivity extends Activity {
                         c.setRequestProperty("User-Agent", "Pantry/1.0 (https://github.com/mahmouddraj/Pantry)");
                     }
                     try (InputStream in = c.getInputStream()) {
-                        savePhoto(ImageDecoder.createSource(ByteBuffer.wrap(readAll(in))), file);
+                        // Written aside first, so another request never reads half a file.
+                        File part = new File(file.getPath() + "." + UUID.randomUUID());
+                        savePhoto(ImageDecoder.createSource(ByteBuffer.wrap(readAll(in))), part);
+                        if (!part.renameTo(file)) throw new IOException("Couldn't keep the picture");
                     } finally {
                         c.disconnect();
                     }
@@ -701,6 +704,7 @@ public class MainActivity extends Activity {
             }
             return new WebResourceResponse("image/jpeg", null, new FileInputStream(file));
         } catch (Exception | OutOfMemoryError e) {
+            if ("/web".equals(uri.getPath())) CrashLogger.write(this, "picture download failed: " + e.getMessage());
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not found",
                     Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
         }
