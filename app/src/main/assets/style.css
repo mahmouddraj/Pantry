@@ -171,3 +171,16 @@ body.list main, body.freezer main { padding-bottom: 168px; }
 body.plan main, body.shop main { padding-bottom: 96px; }
 .buynow { flex: none; min-height: 36px; padding: 0 18px; border-radius: 18px; background: var(--secondary); color: var(--on-secondary); font-size: 14px; font-weight: 500; }
 .buy .link { min-width: 40px; min-height: 40px; }
+/* Settings. */
+.group { padding: 16px 0 8px; }
+.group h3 { padding: 0 16px; }
+.group > .meta, .group > .filled { margin: 8px 16px; }
+.group > .filled { width: calc(100% - 32px); }
+.row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 56px; padding: 8px 16px; text-align: left; background: none; }
+.row svg { flex: none; color: var(--muted); }
+.row b { display: block; font-weight: 400; }
+.row small { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.segments { display: flex; margin: 0 16px; border: 1px solid var(--outline); border-radius: 24px; overflow: hidden; }
+.segments button { flex: 1; min-height: 40px; background: none; font-size: 14px; font-weight: 500; }
+.segments button + button { border-left: 1px solid var(--outline); }
+.segments .selected { background: var(--secondary); color: var(--on-secondary); }

@@ -74,6 +74,13 @@ const app = (() => {
     settings: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
     barcode: 'M2 5h2v14H2zm3 0h1v14H5zm3 0h3v14H8zm4 0h1v14h-1zm3 0h2v14h-2zm3 0h1v14h-1zm2 0h2v14h-2z',
     camera: 'M9 3L7.200 5H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2h-3.200L15 3zm3 15a5 5 0 110-10 5 5 0 010 10zm0-2a3 3 0 100-6 3 3 0 000 6z',
+    sync: 'M12 4V1L8 5l4 4V6a6 6 0 015.200 9l1.500 1.500A8 8 0 0012 4zm0 14a6 6 0 01-5.200-9L5.300 7.500A8 8 0 0012 20v3l4-4-4-4z',
+    invite: 'M15 12a4 4 0 100-8 4 4 0 000 8zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2zm9 4c-2.700 0-8 1.300-8 4v2h16v-2c0-2.700-5.300-4-8-4z',
+    join: 'M11 7L9.600 8.400l2.600 2.600H2v2h10.200l-2.600 2.600L11 17l5-5zm9 12h-8v2h8a2 2 0 002-2V5a2 2 0 00-2-2h-8v2h8z',
+    backup: 'M19.400 10A7.500 7.500 0 005.400 8 6 6 0 006 20h13a5 5 0 00.400-10zM14 13v4h-4v-4H7l5-5 5 5z',
+    restore: 'M19.400 10A7.500 7.500 0 005.400 8 6 6 0 006 20h13a5 5 0 00.400-10zM17 13l-5 5-5-5h3V9h4v4z',
+    update: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
+    clear: 'M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z',
     share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
   };
   function icon(name) {
@@ -193,44 +200,61 @@ const app = (() => {
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
+  const listRow = (name, title, note, onclick) => el('button', { className: 'row', onclick }, icon(name),
+    el('span', {}, el('b', { textContent: title }), note && (typeof note === 'string' ? el('small', { textContent: note }) : note)));
+  const group = (title, ...rows) => el('section', { className: 'panel group' }, el('h3', { textContent: title }), ...rows.filter(Boolean));
+
   function settings() {
-    const repo = el('input', { value: setting('repo'), placeholder: ' ', autocapitalize: 'off' });
-    const token = el('input', { type: 'password', value: setting('token'), placeholder: ' ' });
+    const connected = !!(setting('repo') && setting('token'));
+    const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
+    const mode = setting('theme');
+    const modes = el('div', { className: 'segments' }, ...[['Auto', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) =>
+      el('button', { textContent: label, className: mode === value ? 'selected' : '', ariaPressed: String(mode === value),
+        onclick: () => {
+          const at = window.scrollY;
+          Native.setSetting('theme', value);
+          Native.appearance?.(value);
+          settings();
+          window.scrollTo(0, at);
+        } })));
     show('settings', appBar('Settings', home),
-      el('div', { className: 'panel' }, el('h3', { textContent: 'Sync' }),
-        field('Private repo (owner/name)', repo),
-        field('GitHub token', token),
-        setting('token') && setting('tokenExpiry') && el('p', { className: 'meta', textContent: 'Token expires ' + date(setting('tokenExpiry').slice(0, 10)) }),
-        el('p', { className: 'meta', id: 'sync', textContent: syncNote || (setting('repo') ? 'Ready' : 'Not set up') }),
-        button('Save and sync', () => {
-          const name = repo.value.trim();
-          if (name && !/^[\w.-]+\/[\w.-]+$/.test(name)) return alert('Enter the repo as owner/name, for example yourname/pantry-data');
-          Native.setSetting('repo', name);
-          Native.setSetting('token', token.value.trim());
-          if (name) syncNow(); else syncStatus('Sync is off');
-        }, 'tonal')),
-      el('div', { className: 'panel' }, el('h3', { textContent: 'Family' }),
-        el('p', { className: 'meta', textContent: setting('repo') && setting('token')
-          ? 'Share recipes, meal plans, the freezer and the shopping list.' : 'Got an invite? Join here. To invite others, set up sync first.' }),
-        setting('repo') && setting('token') && button('Invite family', inviteSheet, 'tonal'),
-        button('Join with an invite', joinSheet, setting('repo') ? 'text' : 'tonal')),
-      el('div', { className: 'panel' }, el('h3', { textContent: 'Your recipes' }),
-        button('Back up recipes', () => Native.exportBackup(JSON.stringify([...recipes, ...plan])), 'tonal'),
-        button('Restore from backup', () => Native.importBackup(), 'tonal')),
-      el('div', { className: 'panel' }, el('h3', { textContent: 'Try it out' }),
-        el('p', { className: 'meta', textContent: 'Made-up recipes, meals, freezer food and shopping items. They sync like real ones.' }),
-        button('Load sample data', loadSample, 'tonal'),
-        button('Remove sample data', removeSample, 'text')),
-      el('div', { className: 'panel' }, el('h3', { textContent: 'App' }),
-        el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() }),
-        button('Check for update', () => {
+      group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
+      group('Sync and family',
+        listRow('sync', 'Sync', el('small', { id: 'sync', textContent: syncNote || (connected ? 'Ready' + expiry : 'Not set up') }), syncSheet),
+        connected && listRow('invite', 'Invite family', 'Share recipes, plans and the shopping list', inviteSheet),
+        listRow('join', 'Join with an invite', 'Use a code a family member sent you', joinSheet)),
+      group('Your data',
+        listRow('backup', 'Back up recipes', 'Save a copy to a file (photos not included)', () => Native.exportBackup(JSON.stringify([...recipes, ...plan]))),
+        listRow('restore', 'Restore from backup', '', () => Native.importBackup())),
+      group('App',
+        listRow('update', 'Check for update', '', () => {
           document.getElementById('update').textContent = 'Checking…';
           Native.checkUpdate();
-        }, 'tonal')),
-      el('div', { className: 'panel' }, el('h3', { textContent: 'Help' }),
-        el('p', { className: 'meta', textContent: 'Logs include the links you imported and error messages, but not your token.' }),
-        button('Share logs', () => Native.shareLog(), 'tonal'),
-        button('Clear logs', () => { Native.clearLog(); alert('Logs cleared'); }, 'text')));
+        }),
+        el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() })),
+      group('Help',
+        listRow('share', 'Share logs', 'Includes imported links and errors, not your token', () => Native.shareLog()),
+        listRow('clear', 'Clear logs', '', () => { Native.clearLog(); alert('Logs cleared'); }),
+        listRow('add', 'Load sample data', 'Made-up entries that sync like real ones', loadSample),
+        listRow('clear', 'Remove sample data', '', removeSample)));
+  }
+
+  function syncSheet() {
+    const repo = el('input', { value: setting('repo'), placeholder: ' ', autocapitalize: 'off' });
+    const token = el('input', { type: 'password', value: setting('token'), placeholder: ' ' });
+    sheetOf('Sync',
+      el('p', { className: 'meta', textContent: 'Keeps your phones in step through a private GitHub repo.' }),
+      field('Private repo (owner/name)', repo),
+      field('GitHub token', token),
+      button('Save and sync', () => {
+        const name = repo.value.trim();
+        if (name && !/^[\w.-]+\/[\w.-]+$/.test(name)) return alert('Enter the repo as owner/name, for example yourname/pantry-data');
+        Native.setSetting('repo', name);
+        Native.setSetting('token', token.value.trim());
+        closeSheet();
+        settings();
+        if (name) syncNow(); else syncStatus('Sync is off');
+      }));
   }
 
   const DOWNLOAD = 'https://github.com/mahmouddraj/Pantry/releases/latest/download/pantry.apk';
@@ -334,7 +358,7 @@ const app = (() => {
   }
   const tokenWarning = () => {
     const days = tokenDays();
-    return days !== null && days <= 14 && el('button', { className: 'warning', onclick: settings,
+    return days !== null && days <= 14 && el('button', { className: 'warning', onclick: () => { settings(); syncSheet(); },
       textContent: (days > 0 ? 'Your sync token expires in ' + days + (days === 1 ? ' day' : ' days') : 'Your sync token has expired') + '. Tap to replace it.' });
   };
 

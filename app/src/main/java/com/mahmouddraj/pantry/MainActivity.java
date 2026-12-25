@@ -159,12 +159,16 @@ public class MainActivity extends Activity {
         if (state == null) readShare(getIntent());
     }
 
-    private static boolean isDark(Configuration config) {
+    // The choice in Settings wins over the phone's own setting.
+    private boolean isDark(Configuration config) {
+        String mode = getSharedPreferences("sync", MODE_PRIVATE).getString("theme", "");
+        if (!mode.isEmpty()) return mode.equals("dark");
         return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
     // Colours behind the page, so nothing flashes white in dark mode.
     private void paint(Configuration config) {
+        setTheme(isDark(config) ? R.style.PantryDark : R.style.PantryLight);
         root.setBackgroundColor(isDark(config) ? 0xFF1F4634 : 0xFF2F6B4F);
         web.setBackgroundColor(isDark(config) ? 0xFF121412 : 0xFFF6F5F1);
     }
@@ -173,7 +177,6 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        setTheme(isDark(config) ? R.style.PantryDark : R.style.PantryLight);
         paint(config);
         web.evaluateJavascript("app.theme(" + isDark(config) + ")", null);
     }
@@ -954,6 +957,13 @@ public class MainActivity extends Activity {
                     toast("Couldn't open Coles");
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void appearance(String mode) {
+            getSharedPreferences("sync", MODE_PRIVATE).edit()
+                    .putString("theme", mode.equals("light") || mode.equals("dark") ? mode : "").commit();
+            runOnUiThread(() -> onConfigurationChanged(getResources().getConfiguration()));
         }
 
         @JavascriptInterface
