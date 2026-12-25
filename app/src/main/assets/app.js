@@ -931,6 +931,7 @@ const app = (() => {
           }),
           el('button', { className: 'link', textContent: '+ Add', ariaLabel: 'Add to ' + dayName(day), onclick: () => picker(day) }));
       }),
+      plan.some(m => !m.of && m.recipeId && days.includes(m.date) && m.date >= today) && button('Shop for this week', () => shopping(), 'tonal'),
       navigation('Plan'));
     window.scrollTo(0, at);
     if (connected && eventsFor !== from) loadEvents(days, false);
@@ -953,13 +954,11 @@ const app = (() => {
     const ticked = item => plan.some(m => m.id === tickId(item) && m.done && m.amount === item.amount);
     const change = next => { if (savePlan(next)) shopping(true); };
 
-    const row = (label, note, done, toggle, search, actions, id) => {
+    const row = (label, note, done, toggle, search, action, id) => {
       const box = el('input', { type: 'checkbox', checked: done, onchange: () => toggle(box.checked) });
       return el('div', { className: done ? 'buy done' : 'buy' },
         el('label', {}, box, el('span', {}, ...label, note && el('small', { textContent: note }))),
-        iconButton('more', 'Options for ' + search, () => sheetOf(search,
-          button('Find at Coles', () => { closeSheet(); shop(id); }, 'tonal'),
-          ...actions.map(([text, run]) => button(text, () => { closeSheet(); run(); }, 'text')))));
+        action, el('button', { className: 'buynow', textContent: 'Buy', ariaLabel: 'Buy ' + search + ' at Coles', onclick: () => shop(id) }));
     };
     const total = need.length + extras.length;
     const got = need.filter(ticked).length + extras.filter(e => e.done).length;
@@ -995,7 +994,7 @@ const app = (() => {
     }
 
     const itemRow = i => row([el('b', { textContent: i.amount ? i.amount + ' ' : '' }), i.name], i.recipes.join(', '), ticked(i),
-      done => tick(i, done), i.name, [['I always have this', () => share('staples', [...staples(), i.key]) && shopping(true)]], tickId(i));
+      done => tick(i, done), i.name, small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name), tickId(i));
 
     const groups = Shopping.ORDER.map(a => [a, need.filter(i => i.aisle === a)]).filter(([, items]) => items.length);
     const text = () => [...extras.filter(e => !e.done).map(e => e.title),
@@ -1015,7 +1014,7 @@ const app = (() => {
         el('progress', { value: got, max: total, ariaLabel: 'Shopping progress' })),
       extras.length && section('My items', ...extras.map(e => row([e.title], '', e.done,
         done => tickExtra(e.id, done), e.title,
-        [['Remove from list', () => change(plan.filter(m => m.id !== e.id))]], e.id))),
+        small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title), e.id))),
       (need.length > 0 || extras.length > 0) && button('Shop at Coles', () => shop()),
       ...groups.map(([name, items]) => section(name, ...items.map(itemRow))),
       !list.length && el('p', { className: 'meta empty', textContent: 'Plan some meals for this week and their ingredients appear here.' }),

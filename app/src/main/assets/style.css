@@ -169,3 +169,5 @@ progress::-webkit-progress-value { background: var(--primary); }
 .ask .chips { margin: 0; }
 body.list main, body.freezer main { padding-bottom: 168px; }
 body.plan main, body.shop main { padding-bottom: 96px; }
+.buynow { flex: none; min-height: 36px; padding: 0 18px; border-radius: 18px; background: var(--secondary); color: var(--on-secondary); font-size: 14px; font-weight: 500; }
+.buy .link { min-width: 40px; min-height: 40px; }
