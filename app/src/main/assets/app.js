@@ -176,6 +176,7 @@ const app = (() => {
     const photos = recipes.map(r => r.photo).filter(Boolean);
     Native.syncPhotos?.(setting('repo'), setting('token'), JSON.stringify(photos));
     syncDone('Synced at ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }));
+    findPictures();
   };
 
   const closeSheet = () => document.querySelector('.scrim')?.remove();
@@ -407,6 +408,8 @@ const app = (() => {
       el('button', { className: 'fab', onclick: addSheet }, icon('add'), 'Add recipe'),
       navigation('Recipes'));
     draw();
+    // With sync on, this waits for the other phone's changes first.
+    if (!(setting('repo') && setting('token'))) findPictures();
   }
 
   function field(label, input, list) {
@@ -422,6 +425,20 @@ const app = (() => {
   // Own photos come from the phone; web photos are saved there the first time.
   const photoOf = r => r.photo ? 'https://pantry.invalid/photo/' + r.photo
     : r.image ? 'https://pantry.invalid/web?u=' + encodeURIComponent(r.image) : '';
+  // Looks for pictures one recipe at a time. What found nothing is remembered on
+  // this phone, so it is only asked again if the recipe is renamed.
+  let finding = null;
+  const searched = () => { try { return JSON.parse(setting('noPictures')) || []; } catch { return []; } };
+  const searchKey = r => r.id + ' ' + r.title;
+  function findPictures() {
+    if (finding || broken || !Native.findPicture) return;
+    const done = new Set(searched());
+    const next = recipes.find(r => !r.photo && !r.image && !r.noPicture && !done.has(searchKey(r)) && Recipe.pictureQuery(r.title));
+    if (!next) return;
+    finding = next.id;
+    Native.findPicture(next.id, Recipe.pictureQuery(next.title).slice(0, 100));
+  }
+
   const picture = (src, className) => el('img', { src, className, alt: '', onerror() { this.remove(); } });
   const duration = m => [m >= 60 && Math.floor(m / 60) + ' hr', m % 60 && (m % 60) + ' min'].filter(Boolean).join(' ');
 
@@ -601,7 +618,8 @@ const app = (() => {
         src && picture(src, 'preview'),
         button('Take a photo', () => Native.recipeCamera(), 'tonal'),
         button('Choose a photo', () => Native.recipePhoto(), 'tonal'),
-        photo && button('Remove my photo', () => { photo = ''; drawPhoto(); }, 'text')
+        photo && button('Remove my photo', () => { photo = ''; drawPhoto(); }, 'text'),
+        !photo && (inputs.image?.value ?? old.image) && button('Remove picture', () => { inputs.image.value = ''; drawPhoto(); }, 'text')
       ].filter(Boolean));
     };
     onPhoto = name => { photo = name; drawPhoto(); };
@@ -642,6 +660,9 @@ const app = (() => {
           ingredients: lines('ingredients'),
           steps: lines('steps')
         };
+        // A picture someone took away isn't looked up again.
+        if (next.image || next.photo) delete next.noPicture;
+        else if (old.image || old.photo) next.noPicture = true;
         // Store a tag only when it was changed, so automatic ones can still improve.
         for (const key of ['type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
         if (course !== tags.course) next.course = course;
@@ -1222,6 +1243,22 @@ const app = (() => {
       if (Shopping.isProduct(product) && plan.find(m => m.id === known)?.value !== product) {
         savePlan(put(plan, record(known, 'product', { value: product })));
       }
+    },
+    picture(id, json, error) {
+      finding = null;
+      // Offline or refused: try again the next time the app opens or syncs.
+      if (error) return log('picture: ' + error);
+      const r = recipes.find(x => x.id === id);
+      if (r && !r.photo && !r.image && !r.noPicture) {
+        const image = Recipe.choosePicture(r.title, json);
+        if (!image) Native.setSetting('noPictures', JSON.stringify([...searched(), searchKey(r)].slice(-500)));
+        else if (persist(recipes.map(x => (x === r ? { ...r, image } : x))) && view === 'list' && !document.querySelector('.scrim')) {
+          const at = window.scrollY;
+          home();
+          window.scrollTo(0, at);
+        }
+      }
+      findPictures();
     },
     barcode(code, error) {
       if (error) return alert(error);

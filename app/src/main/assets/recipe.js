@@ -309,7 +309,32 @@
     return m ? m[0] : '';
   }
 
-  const api = { parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  // Finding a picture for a recipe that has none.
+  const pictureQuery = title => String(title || '').replace(/\([^)]*\)|\b(easy|best|quick|simple|homemade|classic|recipe|mum['’]?s|my|the)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const dishWords = text => pictureQuery(text).toLowerCase().split(/[^a-zà-ÿ]+/)
+    .filter(w => w && !/^(and|with|in|of|a|sauce|soup|cuisine|dish|food)$/.test(w))
+    .map(w => w.replace(/(ing|es|s)$/, '').replace(/ie$/, 'y'));
+  // A page about only an ingredient would show the raw food or the animal.
+  const PLAIN = new Set(['chicken', 'beef', 'lamb', 'pork', 'fish', 'turkey', 'rice', 'egg', 'potato', 'potat', 'tomato', 'tomat', 'onion', 'garlic', 'butter', 'lentil', 'bean', 'pasta', 'cheese', 'lemon']);
+
+  // Picks from a Wikipedia search only a page whose whole name is in the recipe's.
+  function choosePicture(title, json) {
+    let pages;
+    try { pages = Object.values(JSON.parse(json).query.pages); } catch { return ''; }
+    const wanted = new Set(dishWords(title));
+    const soup = /\bsoup\b/i.test(title);
+    for (const page of pages.sort((a, b) => a.index - b.index)) {
+      const source = page.thumbnail?.source || '';
+      const words = dishWords(page.title);
+      if (!/^https:\/\/upload\.wikimedia\.org\//.test(source) || /\.svg/i.test(source) || !words.length) continue;
+      if (words.length === 1 && PLAIN.has(words[0]) && !(soup && /\bsoup\b/i.test(page.title))) continue;
+      if (words.every(w => wanted.has(w))) return source;
+    }
+    return '';
+  }
+
+  const api = { pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

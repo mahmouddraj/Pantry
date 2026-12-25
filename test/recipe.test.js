@@ -127,3 +127,17 @@ test('spots duplicates and sorts', () => {
   assert.deepStrictEqual(list.sort(SORTS.lately[1]).map(r => r.title), ['b', 'a']);
   assert.ok(quick({ minutes: 30 }) && !quick({ minutes: 0 }) && !quick({ minutes: 45 }));
 });
+
+test('only a picture of the dish itself is chosen', () => {
+  const { choosePicture, pictureQuery } = require('../app/src/main/assets/recipe.js');
+  const found = (...names) => JSON.stringify({ query: { pages: Object.fromEntries(names.map((title, i) =>
+    [i, { title, index: i + 1, thumbnail: { source: 'https://upload.wikimedia.org/' + i + '.jpg' } }])) } });
+  const at = i => 'https://upload.wikimedia.org/' + i + '.jpg';
+  assert.strictEqual(pictureQuery("Mum's easy Pavlova recipe (sample)"), 'Pavlova');
+  assert.strictEqual(choosePicture('Beef bolognese', found('Beef', 'Bolognese sauce')), at(1));
+  assert.strictEqual(choosePicture('Fish tacos', found('Fish', 'Taco')), at(1));
+  assert.strictEqual(choosePicture('Chicken stir-fry', found('Chicken', 'Stir frying')), at(1));
+  assert.strictEqual(choosePicture('Lentil soup', found('Lentil', 'Lentil soup')), at(1));
+  assert.strictEqual(choosePicture('Beef bolognese', found('Bologna', 'Beef Wellington')), '');
+  assert.strictEqual(choosePicture('Pavlova', 'not json'), '');
+});

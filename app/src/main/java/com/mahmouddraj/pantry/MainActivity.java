@@ -631,6 +631,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Searches Wikipedia by dish name. The app decides whether any result fits.
+    private void searchPicture(String id, String query) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("https://en.wikipedia.org/w/api.php?action=query&format=json"
+                    + "&generator=search&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=960&pilimit=8&gsrsearch="
+                    + java.net.URLEncoder.encode(query, "UTF-8")).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "Pantry/1.0 (https://github.com/mahmouddraj/Pantry)");
+            expect(c.getResponseCode(), 200);
+            try (InputStream in = c.getInputStream()) {
+                call("app.picture", id, new String(readAll(in), StandardCharsets.UTF_8), null);
+            }
+        } catch (Exception e) {
+            call("app.picture", id, null, String.valueOf(e.getMessage()));
+        }
+    }
+
     private File photoFile(String folder, String name) {
         File directory = new File(getFilesDir(), folder);
         directory.mkdirs();
@@ -666,6 +684,10 @@ public class MainActivity extends Activity {
                     HttpURLConnection c = (HttpURLConnection) url.openConnection();
                     c.setConnectTimeout(10000);
                     c.setReadTimeout(20000);
+                    // Wikipedia's picture server turns away requests that don't say who they are.
+                    if (url.getHost().endsWith(".wikimedia.org")) {
+                        c.setRequestProperty("User-Agent", "Pantry/1.0 (https://github.com/mahmouddraj/Pantry)");
+                    }
                     try (InputStream in = c.getInputStream()) {
                         savePhoto(ImageDecoder.createSource(ByteBuffer.wrap(readAll(in))), file);
                     } finally {
@@ -984,6 +1006,11 @@ public class MainActivity extends Activity {
                     })
                     .addOnFailureListener(e -> call("app.barcode", null,
                             "The scanner isn't ready yet. Check you're online and try again in a minute.")));
+        }
+
+        @JavascriptInterface
+        public void findPicture(String id, String query) {
+            if (query.length() <= 200) new Thread(() -> searchPicture(id, query)).start();
         }
 
         @JavascriptInterface
