@@ -141,3 +141,13 @@ test('only a picture of the dish itself is chosen', () => {
   assert.strictEqual(choosePicture('Beef bolognese', found('Bologna', 'Beef Wellington')), '');
   assert.strictEqual(choosePicture('Pavlova', 'not json'), '');
 });
+
+test('pictures on the thumbnail server are accepted, and plain pasta is not', () => {
+  const { choosePicture } = require('../app/src/main/assets/recipe.js');
+  const found = (...names) => JSON.stringify({ query: { pages: Object.fromEntries(names.map((title, i) =>
+    [i, { title, index: i + 1, thumbnail: { source: 'https://thumb.wikimedia.org/' + i + '.jpg?utm_source=x' } }])) } });
+  const at = i => 'https://thumb.wikimedia.org/' + i + '.jpg?utm_source=x';
+  assert.strictEqual(choosePicture('Butter chicken (sample)', found('Chicken tikka masala', 'Butter chicken')), at(1));
+  assert.strictEqual(choosePicture('Fish tacos', found('Taco')), at(0));
+  assert.strictEqual(choosePicture('Spaghetti Bolognese', found('Spaghetti', 'Bolognese sauce')), at(1));
+});

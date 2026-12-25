@@ -428,7 +428,7 @@ const app = (() => {
   // Looks for pictures one recipe at a time. What found nothing is remembered on
   // this phone, so it is only asked again if the recipe is renamed.
   let finding = null;
-  const searched = () => { try { return JSON.parse(setting('noPictures2')) || []; } catch { return []; } };
+  const searched = () => { try { return JSON.parse(setting('noPictures3')) || []; } catch { return []; } };
   const searchKey = r => r.id + ' ' + r.title;
   function findPictures() {
     if (finding || broken || !Native.findPicture) return;
@@ -1254,7 +1254,7 @@ const app = (() => {
         let names = [];
         try { names = Object.values(JSON.parse(json).query.pages).map(p => p.title + (p.thumbnail ? '' : ' (no picture)')); } catch { /* no results */ }
         log('picture: ' + r.title + ' → ' + (image ? image.split('/').pop() : 'no match in: ' + (names.join(', ') || 'no results')));
-        if (!image) Native.setSetting('noPictures2', JSON.stringify([...searched(), searchKey(r)].slice(-500)));
+        if (!image) Native.setSetting('noPictures3', JSON.stringify([...searched(), searchKey(r)].slice(-500)));
         else if (persist(recipes.map(x => (x === r ? { ...r, image } : x))) && view === 'list' && !document.querySelector('.scrim')) {
           const at = window.scrollY;
           home();

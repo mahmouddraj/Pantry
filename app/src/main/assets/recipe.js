@@ -316,7 +316,7 @@
     .filter(w => w && !/^(and|with|in|of|a|sauce|soup|cuisine|dish|food)$/.test(w))
     .map(w => w.replace(/(ing|es|s)$/, '').replace(/ie$/, 'y'));
   // A page about only an ingredient would show the raw food or the animal.
-  const PLAIN = new Set(['chicken', 'beef', 'lamb', 'pork', 'fish', 'turkey', 'rice', 'egg', 'potato', 'potat', 'tomato', 'tomat', 'onion', 'garlic', 'butter', 'lentil', 'bean', 'pasta', 'cheese', 'lemon']);
+  const PLAIN = new Set(['chicken', 'beef', 'lamb', 'pork', 'fish', 'turkey', 'rice', 'egg', 'potato', 'potat', 'tomato', 'tomat', 'onion', 'garlic', 'butter', 'lentil', 'bean', 'pasta', 'spaghetti', 'noodl', 'cheese', 'lemon']);
 
   // Picks from a Wikipedia search only a page whose whole name is in the recipe's.
   function choosePicture(title, json) {
@@ -327,7 +327,7 @@
     for (const page of pages.sort((a, b) => a.index - b.index)) {
       const source = page.thumbnail?.source || '';
       const words = dishWords(page.title);
-      if (!/^https:\/\/upload\.wikimedia\.org\//.test(source) || /\.svg/i.test(source) || !words.length) continue;
+      if (!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(source) || /\.svg/i.test(source) || !words.length) continue;
       if (words.length === 1 && PLAIN.has(words[0]) && !(soup && /\bsoup\b/i.test(page.title))) continue;
       if (words.every(w => wanted.has(w))) return source;
     }
