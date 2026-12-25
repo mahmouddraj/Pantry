@@ -27,7 +27,27 @@
     return text(a) === text(b);
   };
 
-  const api = { merge, same };
+  // A family invite holds the repo and token, so joining needs no typing. It is
+  // only encoded, not encrypted: anyone who has it can read and change the data.
+  const valid = (repo, token) => typeof repo === 'string' && typeof token === 'string'
+    && /^[\w.-]+\/[\w.-]+$/.test(repo) && !repo.includes('..') && /^\w{20,255}$/.test(token);
+
+  function invite(repo, token) {
+    if (!valid(repo, token)) return '';
+    return 'PANTRY-' + btoa(JSON.stringify([repo, token])).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  // Finds an invite anywhere in a message.
+  function readInvite(text) {
+    const found = /PANTRY-([A-Za-z0-9_-]+)/.exec(String(text || ''));
+    if (!found) return null;
+    try {
+      const [repo, token] = JSON.parse(atob(found[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return valid(repo, token) ? { repo, token } : null;
+    } catch { return null; }
+  }
+
+  const api = { merge, same, invite, readInvite };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Sync = api;
 })(this);

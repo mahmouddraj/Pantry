@@ -199,6 +199,11 @@ const app = (() => {
           Native.setSetting('token', token.value.trim());
           if (name) syncNow(); else syncStatus('Sync is off');
         }, 'tonal')),
+      el('div', { className: 'panel' }, el('h3', { textContent: 'Family' }),
+        el('p', { className: 'meta', textContent: setting('repo') && setting('token')
+          ? 'Share recipes, meal plans, the freezer and the shopping list.' : 'Got an invite? Join here. To invite others, set up sync first.' }),
+        setting('repo') && setting('token') && button('Invite family', inviteSheet, 'tonal'),
+        button('Join with an invite', joinSheet, setting('repo') ? 'text' : 'tonal')),
       el('div', { className: 'panel' }, el('h3', { textContent: 'Your recipes' }),
         button('Back up recipes', () => Native.exportBackup(JSON.stringify([...recipes, ...plan])), 'tonal'),
         button('Restore from backup', () => Native.importBackup(), 'tonal')),
@@ -216,6 +221,46 @@ const app = (() => {
         el('p', { className: 'meta', textContent: 'Logs include the links you imported and error messages, but not your token.' }),
         button('Share logs', () => Native.shareLog(), 'tonal'),
         button('Clear logs', () => { Native.clearLog(); alert('Logs cleared'); }, 'text')));
+  }
+
+  const DOWNLOAD = 'https://github.com/mahmouddraj/Pantry/releases/latest/download/pantry.apk';
+
+  function inviteSheet() {
+    const token = el('input', { type: 'password', value: setting('familyToken'), placeholder: ' ', autocomplete: 'off' });
+    sheetOf('Invite family',
+      el('p', { className: 'meta', textContent: 'Best: make a second GitHub token for the family (same repo, Contents read and write) and paste it here. Deleting it later removes their access without affecting yours.' }),
+      field('Family token (optional)', token),
+      el('p', { className: 'meta', textContent: 'Anyone with the invite can see and change everything in Pantry. Send it only to family.' }),
+      button('Send invite', () => {
+        const own = !token.value.trim();
+        const code = Sync.invite(setting('repo'), token.value.trim() || setting('token'));
+        if (!code) return alert("That doesn't look like a GitHub token.");
+        if (own && !confirm('Send your own token? To remove access later you would have to replace it.')) return;
+        Native.setSetting('familyToken', token.value.trim());
+        closeSheet();
+        Native.share('Join our Pantry!\n\n1. Install the app: ' + DOWNLOAD
+          + '\n2. Then share this whole message to Pantry, or paste it in Settings → Join with an invite.\n\n' + code);
+      }));
+  }
+
+  function joinSheet() {
+    const code = el('textarea', { rows: 4, placeholder: ' ' });
+    sheetOf('Join your family',
+      field('Paste the invite message', code),
+      button('Join', () => join(code.value)));
+  }
+
+  function join(text) {
+    const found = Sync.readInvite(text);
+    if (!found) return alert("That invite isn't complete. Copy the whole message and try again.");
+    if (!confirm('Sync this phone with ' + found.repo + '?\n\nWhat is already on this phone will be shared with them. Only join if a family member sent this.')) return;
+    Native.setSetting('repo', found.repo);
+    Native.setSetting('token', found.token);
+    Native.setSetting('tokenExpiry', '');
+    closeSheet();
+    home();
+    syncNow();
+    alert('Joined. Recipes will appear in a moment.');
   }
 
   function loadSample() {
@@ -320,6 +365,7 @@ const app = (() => {
       ...usedCards(),
       el('div', { className: 'search' }, search, iconButton('filter', 'Filter', () => filterSheet(tagged, draw))),
       courses, active, results,
+      !recipes.length && !setting('repo') && button('Join your family with an invite', joinSheet, 'text'),
       el('button', { className: 'fab', onclick: addSheet }, iconButton('add', '', null, 'fabicon'), 'Add recipe'),
       navigation('Recipes'));
     draw();
@@ -586,6 +632,8 @@ const app = (() => {
   }
 
   function importLink(text) {
+    // An invite shared to the app. Checked first, so it is never logged or fetched.
+    if (/PANTRY-[\w-]{20}/.test(text)) return join(text);
     const url = Recipe.firstUrl(text);
     if (!url) return alert("That doesn't look like a link.");
     waiting = url;

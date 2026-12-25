@@ -20,3 +20,14 @@ test('deleted recipes and comments stay deleted', () => {
 test('ignores order when comparing', () => {
   assert.ok(same([{ id: '1', a: 1, b: 2 }, { id: '2' }], [{ id: '2' }, { b: 2, a: 1, id: '1' }]));
 });
+
+test('a family invite is found inside a message and checked', () => {
+  const { invite, readInvite } = require('../app/src/main/assets/sync.js');
+  const token = 'github_pat_' + 'a1B2'.repeat(15);
+  const code = invite('someone/pantry-data', token);
+  assert.deepStrictEqual(readInvite('Join us!\n\n' + code + '\n'), { repo: 'someone/pantry-data', token });
+  assert.strictEqual(readInvite('PANTRY-nonsense'), null);
+  assert.strictEqual(readInvite(code.slice(0, 30)), null);
+  assert.strictEqual(invite('a/..', token), '');
+  assert.strictEqual(invite('someone/pantry-data', 'short'), '');
+});

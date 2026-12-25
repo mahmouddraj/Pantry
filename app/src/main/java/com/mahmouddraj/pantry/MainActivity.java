@@ -864,7 +864,7 @@ public class MainActivity extends Activity {
         public void share(String text) {
             runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
                     .setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, text), "Share recipe")));
+                    .putExtra(Intent.EXTRA_TEXT, text), "Share")));
         }
 
         @JavascriptInterface

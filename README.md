@@ -21,3 +21,4 @@ so updating means uninstalling first, which deletes your recipes (back them up f
 1. Create a **private** repository, for example `pantry-data`.
 2. GitHub → Settings → Developer settings → Fine-grained tokens → Generate. Choose only that repository, with **Contents: Read and write**.
 3. In the app on each phone: ⋮ → Sync, enter `owner/pantry-data` and the token.
+4. Family: ⋮ → Invite family sends a message with the app link and an invite code. They install the app, then share the message to Pantry. Use a separate token for the family so you can delete it to remove access. The code isn't encrypted, so treat it like a password.
