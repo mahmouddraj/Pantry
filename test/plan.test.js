@@ -32,3 +32,14 @@ test('avoids the same protein two nights running', () => {
   const picks = suggest(['2026-12-28', '2026-12-29'], recipes, new Set(), [], [], '2026-12-25', () => 0, r => r.type, { '2026-12-27': 'Beef' });
   assert.deepStrictEqual([picks['2026-12-28'].id, picks['2026-12-29'].type], ['c', 'Beef']);
 });
+
+test('weeknights get quick meals and long cooks wait for the weekend', () => {
+  const { suggest } = require('../app/src/main/assets/plan.js');
+  const recipes = [['a', 210], ['b', 25], ['c', 40], ['d', 0]].map(([id, minutes]) => ({ id, minutes }));
+  const days = ['2026-12-28', '2026-12-29', '2027-01-02', '2027-01-03'];
+  for (const random of [() => 0, () => 0.99]) {
+    const picks = suggest(days, recipes, new Set(), [], [], '2026-12-26', random, () => '', {}, new Set(days.slice(0, 2)));
+    assert.deepStrictEqual([picks['2026-12-28'].id, picks['2026-12-29'].id], ['b', 'c']);
+    assert.deepStrictEqual([picks['2027-01-02'].id, picks['2027-01-03'].id].sort(), ['a', 'd']);
+  }
+});

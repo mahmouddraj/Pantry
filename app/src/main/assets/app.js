@@ -848,6 +848,7 @@ const app = (() => {
   const share = (name, value) => savePlan(put(plan, record('setting-' + name, 'setting', { value })));
   const household = () => shared('household', 0);
   const cookingDays = () => shared('days', [0, 1, 2, 3, 4, 5, 6]);
+  const quickWeeknights = () => shared('quickWeeknights', true);
   const recipeOf = m => recipes.find(r => r.id === m.recipeId);
 
   // Closing a sheet over the plan redraws it, so changes show.
@@ -875,12 +876,15 @@ const app = (() => {
     const days = el('div', { className: 'chips' });
     const reminders = el('div', { className: 'chips' });
     const defrost = el('div', { className: 'chips' });
+    const weeknights = el('div', { className: 'chips' });
     function draw() {
       people.textContent = household() || 'Recipe';
       days.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(n => chip(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][n], cookingDays().includes(n), () => {
         share('days', cookingDays().includes(n) ? cookingDays().filter(d => d !== n) : [...cookingDays(), n]);
         draw();
       })));
+      weeknights.replaceChildren(...[['Quick meals', true], ['Any recipe', false]].map(([label, value]) =>
+        chip(label, quickWeeknights() === value, () => { share('quickWeeknights', value); draw(); })));
       reminders.replaceChildren(...[['Off', ''], ['7 am', '7'], ['12 pm', '12'], ['3 pm', '15']].map(([label, hour]) =>
         chip(label, setting('remind') === hour, () => { Native.remind?.(hour); draw(); })));
       defrost.replaceChildren(...[['Off', ''], ['8 pm', 'on']].map(([label, value]) =>
@@ -892,6 +896,8 @@ const app = (() => {
       el('div', { className: 'made' }, el('span', { textContent: 'Cooking for' }),
         el('div', { className: 'stepper' }, button('−', () => step(-1), 'step'), people, button('+', () => step(1), 'step'))),
       el('h3', { textContent: 'Plan dinners on' }), days,
+      el('h3', { textContent: 'Monday to Thursday' }), weeknights,
+      el('p', { className: 'meta', textContent: 'Quick means 30 minutes, or 45 if nothing quicker is left. Recipes with no time don’t count.' }),
       el('h3', { textContent: 'Remind me what’s for dinner' }), reminders,
       el('h3', { textContent: 'Remind me to defrost, the night before' }), defrost,
       el('p', { className: 'meta', textContent: 'Reminders are for this phone only.' }),
@@ -1052,7 +1058,9 @@ const app = (() => {
     const picks = Plan.suggest(rest, mains, new Set(busy),
       chosen(days[0], days[6]), chosen(Plan.addDays(days[0], -7), Plan.addDays(days[0], -1)), today,
       Math.random, protein, Object.fromEntries(meals().filter(m => !m.lunch).map(m => [m.date, recipeOf(m) || recipeOf(plan.find(x => x.id === m.leftoverOf) || {})])
-        .filter(([, r]) => r).map(([date, r]) => [date, protein(r)])));
+        .filter(([, r]) => r).map(([date, r]) => [date, protein(r)])),
+      // Monday to Thursday, unless turned off in plan settings.
+      new Set(quickWeeknights() ? rest.filter(d => [1, 2, 3, 4].includes(Plan.parse(d).getDay())) : []));
     const added = [...thawed, ...Object.entries(picks).map(([day, r]) => meal(day, r))];
     if (!savePlan([...plan, ...added])) return;
     planner();

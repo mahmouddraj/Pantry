@@ -27,7 +27,7 @@
 
   // Picks a different dinner for each day: quick ones for busy days,
   // leaning towards favourites, good ratings and things not made lately.
-  function suggest(days, recipes, busyDays, taken, recent, today, random = Math.random, typeOf = () => '', planned = {}) {
+  function suggest(days, recipes, busyDays, taken, recent, today, random = Math.random, typeOf = () => '', planned = {}, quickDays = new Set()) {
     const types = { ...planned };
     const used = new Set(taken);
     const lastWeek = new Set(recent);
@@ -35,11 +35,14 @@
     const score = r => (r.favourite ? 2 : 0) + (r.rating || 0) / 2 + random() * 4 +
       (r.lastMade ? Math.min(3, (parse(today) - new Date(r.lastMade)) / 86400000 / 14) : 3);
     const quick = r => r.minutes > 0 && r.minutes <= 30;
-    // Busy days choose first, so they get the quick recipes.
-    for (const day of [...days].sort((a, b) => busyDays.has(b) - busyDays.has(a))) {
+    // Busy days, then other quick days, choose first so they get the quick recipes.
+    const need = d => (busyDays.has(d) ? 2 : quickDays.has(d) ? 1 : 0);
+    for (const day of [...days].sort((a, b) => need(b) - need(a))) {
       let pool = recipes.filter(r => !used.has(r.id));
-      if (busyDays.has(day)) {
-        const fast = pool.filter(quick);
+      if (need(day)) {
+        let fast = pool.filter(quick);
+        // A little longer will do before resorting to the long cooks.
+        if (!fast.length) fast = pool.filter(r => r.minutes > 0 && r.minutes <= 45);
         if (fast.length) pool = fast;
         else pool = pool.sort((a, b) => (a.minutes || 999) - (b.minutes || 999)).slice(0, 3);
       }
