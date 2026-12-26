@@ -191,3 +191,5 @@ body.discover main { padding-bottom: 96px; }
 .found .title { margin-bottom: 4px; }
 .found button { width: calc(100% - 16px); margin: 4px 8px 8px; min-height: 40px; }
 .sources { margin-top: 0; }
+
+.units { display: block; margin: 4px 0 -4px auto; padding: 4px 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: right; }

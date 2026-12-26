@@ -273,6 +273,15 @@ const app = (() => {
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
   }
 
+  // A small version of the measurements setting for the recipe page.
+  function unitPicker(redo) {
+    const select = el('select', { className: 'units', ariaLabel: 'Measurements' },
+      ...[['As written', ''], ['Metric', 'metric'], ['US', 'us']].map(([label, value]) => el('option', { textContent: label, value })));
+    select.value = setting('units');
+    select.onchange = () => { const at = window.scrollY; Native.setSetting('units', select.value); redo(); window.scrollTo(0, at); };
+    return select;
+  }
+
   function settings() {
     const connected = !!(setting('repo') && setting('token'));
     const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
@@ -728,7 +737,7 @@ const app = (() => {
     try { if (/^https?:/i.test(r.url)) site = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* no link shown */ }
 
     const panels = {
-      Ingredients: el('div', {}, ingredients,
+      Ingredients: el('div', {}, unitPicker(() => detail(r, serves)), ingredients,
         button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
       Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
         ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
