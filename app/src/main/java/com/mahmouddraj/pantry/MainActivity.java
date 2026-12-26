@@ -46,6 +46,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import android.speech.tts.TextToSpeech;
 import android.media.AudioManager;
 import java.util.Locale;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
@@ -227,14 +228,18 @@ public class MainActivity extends Activity {
 
     private void deliverScan() {
         if (ready && pendingScan != null) {
-            call("app.scanned", pendingScan[0], pendingScan[1]);
+            call("app.scanned", pendingScan[0], pendingScan[1], pendingScan[2]);
             pendingScan = null;
         }
     }
 
     private void scanned(String text, String error) {
+        scanned(text, error, null);
+    }
+
+    private void scanned(String text, String error, String layout) {
         runOnUiThread(() -> {
-            pendingScan = new String[] {text, error};
+            pendingScan = new String[] {text, error, layout};
             deliverScan();
         });
     }
@@ -245,12 +250,18 @@ public class MainActivity extends Activity {
             TextRecognizer reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
             try {
                 StringBuilder text = new StringBuilder();
+                // Where each line sits, for a single photo, so columns can be told apart.
+                String layout = null;
                 for (Uri file : files) {
                     String type = getContentResolver().getType(file);
                     if ("application/pdf".equals(type)) readPdf(reader, file, text);
-                    else text.append(Tasks.await(reader.process(InputImage.fromFilePath(this, file))).getText()).append('\n');
+                    else {
+                        Text result = Tasks.await(reader.process(InputImage.fromFilePath(this, file)));
+                        text.append(result.getText()).append('\n');
+                        if (files.size() == 1) layout = layoutOf(result);
+                    }
                 }
-                scanned(text.toString(), null);
+                scanned(text.toString(), null, layout);
             } catch (Exception | OutOfMemoryError e) {
                 scanned(null, "Couldn't read that file: " + e.getMessage());
             } finally {
@@ -258,6 +269,19 @@ public class MainActivity extends Activity {
                 if (temporary != null) getContentResolver().delete(temporary, null, null);
             }
         }).start();
+    }
+
+    private static String layoutOf(Text result) throws JSONException {
+        JSONArray lines = new JSONArray();
+        for (Text.TextBlock block : result.getTextBlocks()) {
+            for (Text.Line line : block.getLines()) {
+                android.graphics.Rect box = line.getBoundingBox();
+                if (box == null) continue;
+                lines.put(new JSONObject().put("t", line.getText()).put("x", box.left).put("y", box.top)
+                        .put("w", box.width()).put("h", box.height()));
+            }
+        }
+        return lines.toString();
     }
 
     private void readPdf(TextRecognizer reader, Uri file, StringBuilder text) throws Exception {

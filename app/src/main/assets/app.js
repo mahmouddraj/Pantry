@@ -1686,15 +1686,17 @@ const app = (() => {
       if (error) return syncDone("Couldn't sync: " + error);
       synced();
     },
-    scanned(text, error) {
-      log('scan: ' + (error || (text || '').length + ' characters'));
+    scanned(text, error, layout) {
+      let page = null;
+      try { page = layout ? Recipe.parseLayout(JSON.parse(layout)) : null; } catch (e) { log('scan layout: ' + e.message); }
+      log('scan: ' + (error || (text || '').length + ' characters, ' + (page ? 'read as columns' : 'read as text')));
       if (!(view === 'list' || view === 'detail' || (view === 'loading' && waiting === 'scan'))) return;
       if (error || !text || !text.trim()) {
         home();
         if (error !== 'cancelled') say("Couldn't read the photo", error || 'No text found. Try a sharper, well-lit photo.');
         return;
       }
-      const recipe = Recipe.parseCaption(text, '');
+      const recipe = page || Recipe.parseCaption(text, '');
       if (recipe) {
         edit(recipe);
         say('Check before saving', 'Scanned text can have mistakes.');

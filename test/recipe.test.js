@@ -215,3 +215,24 @@ test('keeps numbered steps from a scan together', () => {
   assert.deepStrictEqual(r.ingredients, ['1 cup lentils', '2 cups water', '1 tsp salt']);
   assert.deepStrictEqual(r.steps, ['Rinse the lentils well. Drain them completely.', 'Simmer until soft and serve.']);
 });
+
+test('reads a two column cookbook page by where the lines sit', () => {
+  const { parseLayout } = require('../app/src/main/assets/recipe.js');
+  const at = (x, y, t, h = 30, w = t.length * 9) => ({ t, x, y, w: Math.min(w, x < 600 ? 450 : 750), h });
+  const page = [
+    at(180, 200, 'Plum Chicken with', 80), at(180, 290, 'Ginger Rice', 70), at(180, 370, 'serves 4-6', 22),
+    at(170, 480, '1 kg chicken thighs, bone in and'), at(200, 520, 'skin on'), at(168, 560, '2 tablespoons plum sauce'),
+    at(166, 600, 'salt'), at(164, 640, '300 g rice'), at(134, 900, 'EAT WITH'), at(134, 940, 'A green salad'),
+    at(690, 480, 'A short story about plums that goes on for a while.'),
+    at(688, 620, '1 Season the chicken and leave it to rest for a'), at(688, 660, 'few minutes.'),
+    at(686, 760, '2 Roast until golden, then serve with the rice'), at(686, 800, 'and the sauce.'),
+    at(680, 900, 'DO AHEAD Marinate overnight.'), at(120, 1500, '96 SIMPLE SUPPERS', 24)
+  ];
+  const r = parseLayout(page);
+  assert.strictEqual(r.title, 'Plum Chicken with Ginger Rice');
+  assert.strictEqual(r.servings, '4-6');
+  assert.deepStrictEqual(r.ingredients, ['1 kg chicken thighs, bone in and skin on', '2 tablespoons plum sauce', 'salt', '300 g rice']);
+  assert.deepStrictEqual(r.steps, ['Season the chicken and leave it to rest for a few minutes.', 'Roast until golden, then serve with the rice and the sauce.']);
+  assert.strictEqual(r.description, 'A short story about plums that goes on for a while. DO AHEAD Marinate overnight.');
+  assert.strictEqual(parseLayout(page.filter(l => l.x < 600)), null);
+});

@@ -304,6 +304,95 @@
     };
   }
 
+  // A photographed page: each line of text with where it sits. Cookbooks often set
+  // ingredients and method side by side, which plain text runs together.
+  function parseLayout(boxes) {
+    let lines = (boxes || []).map(b => ({ ...b, t: String(b.t || '').replace(/\s+/g, ' ').trim() })).filter(b => b.t);
+    if (lines.length < 10) return null;
+    const size = lines.map(l => l.h).sort((a, b) => a - b)[lines.length >> 1];
+    const byY = (a, b) => a.y + a.h / 2 - (b.y + b.h / 2);
+    // Page numbers with the book's name under the recipe.
+    lines = lines.filter(l => !/^\d{1,4}\s+[A-Z][A-Z '&-]{3,}$|^[A-Z][A-Z '&-]{3,}\s+\d{1,4}$/.test(l.t));
+    const big = lines.filter(l => l.h > size * 1.7 && l.t.length > 3).sort(byY);
+    const title = big.map(l => l.t).join(' ');
+    lines = lines.filter(l => !big.includes(l));
+    let servings = '';
+    lines = lines.filter(l => {
+      const m = /^(?:serves|makes)\b\s*:?\s*(\d.{0,20})$/i.exec(l.t);
+      if (m) servings = servings || m[1];
+      return !m;
+    });
+
+    // The widest strip that no line crosses, with a fair amount of text either side.
+    const low = Math.min(...lines.map(l => l.x));
+    const high = Math.max(...lines.map(l => l.x + l.w));
+    let gutter = 0, widest = 0, run = 0;
+    for (let g = low + (high - low) * 0.2; g < low + (high - low) * 0.8; g += 4) {
+      const crossing = lines.filter(l => l.x < g && l.x + l.w > g).length;
+      const fair = crossing <= 1 && lines.filter(l => l.x + l.w <= g).length >= 5 && lines.filter(l => l.x >= g).length >= 5;
+      run = fair ? run + 4 : 0;
+      if (run > widest) { widest = run; gutter = g - run / 2; }
+    }
+    if (!widest) return null;
+
+    // One column, top to bottom, with pieces of the same printed line joined.
+    const column = side => {
+      const rows = [];
+      for (const l of side.sort(byY)) {
+        const last = rows[rows.length - 1];
+        if (last && Math.abs(byY(l, last)) < size * 0.5) {
+          const [first, second] = l.x < last.x ? [l, last] : [last, l];
+          rows[rows.length - 1] = { ...first, t: first.t + ' ' + second.t, w: second.x + second.w - first.x };
+        } else rows.push(l);
+      }
+      return rows;
+    };
+    const sides = [column(lines.filter(l => l.x + l.w / 2 < gutter)), column(lines.filter(l => l.x + l.w / 2 >= gutter))];
+    const step = /^(\d{1,2})\s*[.)]?\s+(?=[A-Z])/;
+    const amounts = side => side.filter(l => /^(\d|[¼½¾⅓⅔⅛]|a (pinch|handful))/i.test(l.t) && !step.test(l.t)).length;
+    sides.sort((a, b) => amounts(b) - amounts(a));
+    let [first, second] = sides;
+    if (amounts(first) < 3) return null;
+    const after = /^(eat with|serve with|to serve with|do ahead|notes?\b|tips?\b)/i;
+
+    // Ingredients that run over a line are indented under their first line.
+    const end = first.findIndex(l => after.test(l.t));
+    const ingredients = [];
+    let margin = 0;
+    for (const l of end < 0 ? first : first.slice(0, end)) {
+      if (/^ingredients?:?$/i.test(l.t)) continue;
+      if (ingredients.length && (l.x > margin + size * 0.6 || l.t.startsWith('('))) ingredients[ingredients.length - 1] += ' ' + l.t;
+      else { ingredients.push(l.t); margin = l.x; }
+    }
+
+    second = second.filter(l => !/^(method|instructions|directions):?$/i.test(l.t) && !(l.t.length <= 2 && l.x > gutter + size * 4));
+    let cut = second.findIndex(l => /^(DO AHEAD|NOTES?\b|TIPS?\b)/.test(l.t));
+    if (cut < 0) cut = second.length;
+    const extra = second.slice(cut).map(l => l.t).join(' ');
+    second = second.slice(0, cut);
+    // A new paragraph follows a wider space than usual.
+    const paragraphs = [];
+    second.forEach((l, i) => {
+      if (step.test(l.t) || !i || byY(l, second[i - 1]) > size * 1.8) paragraphs.push({ lines: [], numbered: step.test(l.t) });
+      paragraphs[paragraphs.length - 1].lines.push(l.t);
+    });
+    const text = paragraphs.map(p => ({ text: p.lines.join(' '), numbered: p.numbered }));
+    let from = text.findIndex(p => p.numbered);
+    if (from < 0) from = text.findIndex(p => COOKING.test(p.text));
+    else if (from > 0 && /^2\b/.test(text[from].text)) from -= 1;
+    if (from < 0) return null;
+    // With numbered steps, a gap inside a step doesn't start another.
+    const steps = [];
+    const numbered = text.some(p => p.numbered);
+    for (const p of text.slice(from)) {
+      if (!numbered || p.numbered || !steps.length) steps.push(p.text.replace(step, ''));
+      else steps[steps.length - 1] += ' ' + p.text;
+    }
+    if (ingredients.length < 3) return null;
+    const description = [text.slice(0, from).map(p => p.text).join(' '), extra].filter(Boolean).join(' ');
+    return { title, servings, minutes: 0, ingredients, steps, description, url: '' };
+  }
+
   // Finds cooking times in a method step, so each can start a timer.
   function timers(step) {
     const amount = '(\\d+\\s\\d\\/\\d|\\d+\\/\\d+|\\d+(?:\\.\\d+)?\\s?[¼½¾]?|[¼½¾])';
@@ -482,7 +571,7 @@
     [/(\d)\s*°\s*F\b/g, '$1 degrees Fahrenheit'], [/(\d)\s*[–-]\s*(?=\d)/g, '$1 to '], [/\s+/g, ' ']];
   const spoken = text => SAID.reduce((out, [from, to]) => out.replace(from, to), String(text)).trim();
 
-  const api = { spoken, toUS, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  const api = { parseLayout, spoken, toUS, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);
