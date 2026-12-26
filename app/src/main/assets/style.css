@@ -72,7 +72,7 @@ body.detail h2 { margin-bottom: 4px; line-height: 1.25; }
 .ingredients { list-style: none; padding: 0; margin: 0; }
 .ingredients li { border-bottom: 1px solid var(--line); }
 .ingredients label { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; }
-.ingredients input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary); }
+.ingredients input { flex: none; width: 20px; height: 20px; margin: calc(.75em - 10px) 0 0; accent-color: var(--primary); }
 .ingredients input:checked + span { text-decoration: line-through; color: var(--outline); }
 .step-card { display: flex; gap: 14px; padding: 12px 0; }
 .step-card b { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; background: var(--secondary); color: var(--on-secondary); font-size: 14px; }
@@ -192,4 +192,9 @@ body.discover main { padding-bottom: 96px; }
 .found button { width: calc(100% - 16px); margin: 4px 8px 8px; min-height: 40px; }
 .sources { margin-top: 0; }
 
-.units { display: block; margin: 4px 0 -4px auto; padding: 4px 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: right; }
+.tools { display: flex; justify-content: flex-end; gap: 16px; margin: 4px 0 -4px; }
+.units { padding: 4px 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: right; }
+.reading.small { font-size: 14px; }
+.reading.large { font-size: 19px; }
+.reading.xlarge { font-size: 23px; }
+.segments button { padding: 2px 4px; line-height: 1.2; }

@@ -284,6 +284,17 @@ const app = (() => {
     return select;
   }
 
+  const SIZES = [['Small', 'small'], ['Medium', 'medium'], ['Large', 'large'], ['Extra large', 'xlarge']];
+  const textSize = () => (SIZES.some(([, v]) => v === setting('textSize')) ? setting('textSize') : 'medium');
+
+  function sizePicker(redo) {
+    const select = el('select', { className: 'units', ariaLabel: 'Text size' },
+      ...SIZES.map(([label, value]) => el('option', { textContent: label + ' text', value })));
+    select.value = textSize();
+    select.onchange = () => { Native.setSetting('textSize', select.value); redo(select.value); };
+    return select;
+  }
+
   function settings() {
     const connected = !!(setting('repo') && setting('token'));
     const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
@@ -301,6 +312,11 @@ const app = (() => {
       group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
       group('Measurements', unitChoice(settings),
         el('p', { className: 'meta', textContent: 'Changes how recipes and the shopping list read, not what is saved.' })),
+      group('Recipe text size',
+        el('div', { className: 'segments' }, ...SIZES.map(([label, value]) => el('button', {
+          textContent: label, className: textSize() === value ? 'selected' : '', ariaPressed: String(textSize() === value),
+          onclick: () => { const at = window.scrollY; Native.setSetting('textSize', value); settings(); window.scrollTo(0, at); }
+        })))),
       group('Discover',
         listRow('discover', 'Recipe websites', 'Add or remove', websiteSheet)),
       group('Recipe lists',
@@ -776,7 +792,7 @@ const app = (() => {
     try { if (/^https?:/i.test(r.url)) site = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* no link shown */ }
 
     const panels = {
-      Ingredients: el('div', {}, unitPicker(() => detail(r, serves)), ingredients,
+      Ingredients: el('div', {}, ingredients,
         button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
       Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
         ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
@@ -811,7 +827,11 @@ const app = (() => {
       stats.length && el('div', { className: 'stats' }, ...stats),
       r.description && el('p', { className: 'description', textContent: r.description, onclick: e => e.currentTarget.classList.toggle('open') }),
       button('Add to meal plan', () => daySheet(current(r)), 'tonal'),
-      tabs, ...Object.values(panels));
+      tabs,
+      el('div', { className: 'tools' }, sizePicker(size => { for (const panel of Object.values(panels)) panel.className = 'reading ' + size; }),
+        unitPicker(() => detail(r, serves))),
+      ...Object.values(panels));
+    for (const panel of Object.values(panels)) panel.className = 'reading ' + textSize();
     open('Ingredients');
     draw();
   }
