@@ -43,6 +43,7 @@ const app = (() => {
   let quickOnly = false;
   let favouritesOnly = false;
   let onPhoto = null;
+  let onDuration = null;
   let weekOf = Plan.key(new Date());
   let events = [];
   let eventsFor = '';
@@ -217,10 +218,11 @@ const app = (() => {
   const group = (title, ...rows) => el('section', { className: 'panel group' }, el('h3', { textContent: title }), ...rows.filter(Boolean));
 
   const backToTab = () => ({ discover, plan: planner, shop: shopping, freezer }[origin] || home)();
-  const metric = () => setting('units') === 'metric';
-  const measured = text => (metric() ? Recipe.toMetric(text) : setting('units') === 'us' ? Recipe.toUS(text) : text);
-  const unitChoice = redo => el('div', { className: 'segments' }, ...[['As written', ''], ['Metric', 'metric'], ['US', 'us']].map(([label, value]) =>
-    el('button', { textContent: label, className: setting('units') === value ? 'selected' : '', ariaPressed: String(setting('units') === value),
+  // Metric unless US was chosen.
+  const units = () => (setting('units') === 'us' ? 'us' : 'metric');
+  const measured = text => (units() === 'us' ? Recipe.toUS(text) : Recipe.toMetric(text));
+  const unitChoice = redo => el('div', { className: 'segments' }, ...[['Metric', 'metric'], ['US', 'us']].map(([label, value]) =>
+    el('button', { textContent: label, className: units() === value ? 'selected' : '', ariaPressed: String(units() === value),
       onclick: () => { const at = window.scrollY; Native.setSetting('units', value); redo(); window.scrollTo(0, at); } })));
 
   // The types and cuisines on offer: the usual ones, any a recipe uses and any added, less those removed.
@@ -276,8 +278,8 @@ const app = (() => {
   // A small version of the measurements setting for the recipe page.
   function unitPicker(redo) {
     const select = el('select', { className: 'units', ariaLabel: 'Measurements' },
-      ...[['As written', ''], ['Metric', 'metric'], ['US', 'us']].map(([label, value]) => el('option', { textContent: label, value })));
-    select.value = setting('units');
+      ...[['Metric', 'metric'], ['US', 'us']].map(([label, value]) => el('option', { textContent: label, value })));
+    select.value = units();
     select.onchange = () => { const at = window.scrollY; Native.setSetting('units', select.value); redo(); window.scrollTo(0, at); };
     return select;
   }
@@ -809,6 +811,19 @@ const app = (() => {
       draw();
       return el('div', {}, el('h3', { textContent: key === 'type' ? 'Type' : 'Cuisine' }), chips);
     };
+    // Times are chosen on the clock dial, read as hours and minutes.
+    const times = { prep: old.prep || 0, cook: old.cook || 0 };
+    const timeInputs = {};
+    const timeField = (key, label, value) => {
+      const input = el('input', { readOnly: true, placeholder: ' ', value: value ? duration(value) : '',
+        onclick: () => Native.pickDuration(key, label, times[key]) });
+      timeInputs[key] = input;
+      return field(label, input);
+    };
+    onDuration = (key, minutes) => {
+      times[key] = minutes;
+      timeInputs[key].value = minutes ? duration(minutes) : '';
+    };
     let course = tags.course;
     const coursePicker = el('div', { className: 'chips' });
     const drawCourses = () => coursePicker.replaceChildren(...Recipe.COURSE_NAMES.map(c => chip(c, course === c, () => {
@@ -839,14 +854,13 @@ const app = (() => {
       tagPicker('cuisine'),
       add('image', 'Photo link (https)', old.image),
       add('servings', 'Serves', old.servings),
-      add('prep', 'Prep minutes', old.prep),
-      add('cook', 'Cook minutes', old.cook),
+      timeField('prep', 'Prep time', old.prep),
+      timeField('cook', 'Cook time', old.cook),
       add('ingredients', 'Ingredients (one per line)', old.ingredients.join('\n'), null, 8),
       add('steps', 'Method (one step per line)', old.steps.join('\n'), null, 8)
     ];
     const text = key => inputs[key].value.trim();
     const lines = key => inputs[key].value.split('\n').map(s => s.trim()).filter(Boolean);
-    const number = key => parseInt(inputs[key].value, 10) || 0;
     const cancel = () => (saved ? detail(saved) : home());
     show('edit', appBar(saved ? 'Edit recipe' : 'New recipe', cancel), ...form,
       button('Save', () => {
@@ -859,10 +873,10 @@ const app = (() => {
           image: text('image'),
           photo,
           servings: text('servings'),
-          prep: number('prep'),
-          cook: number('cook'),
-          minutes: number('prep') + number('cook') === (old.prep || 0) + (old.cook || 0)
-            ? old.minutes : number('prep') + number('cook'),
+          prep: times.prep,
+          cook: times.cook,
+          minutes: times.prep + times.cook === (old.prep || 0) + (old.cook || 0)
+            ? old.minutes : times.prep + times.cook,
           ingredients: lines('ingredients'),
           steps: lines('steps')
         };
@@ -1480,6 +1494,7 @@ const app = (() => {
       }
       findPictures();
     },
+    duration(key, minutes) { onDuration?.(key, Number(minutes) || 0); },
     imported(html, photos, error) {
       if (error) return say("Couldn't import", error);
       let found = [];

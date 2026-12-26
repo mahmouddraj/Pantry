@@ -1159,6 +1159,18 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void pickDuration(String key, String label, int minutes) {
+            // The clock dial on a 24 hour face, so it reads as hours and minutes up to 23:59.
+            runOnUiThread(() -> {
+                android.app.TimePickerDialog clock = new android.app.TimePickerDialog(MainActivity.this,
+                        (view, hours, mins) -> call("app.duration", key, String.valueOf(hours * 60 + mins)),
+                        Math.min(minutes / 60, 23), minutes % 60, true);
+                clock.setTitle(label + " (hours : minutes)");
+                clock.show();
+            });
+        }
+
+        @JavascriptInterface
         public void importKeeper() {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
