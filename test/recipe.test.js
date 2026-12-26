@@ -236,3 +236,24 @@ test('reads a two column cookbook page by where the lines sit', () => {
   assert.strictEqual(r.description, 'A short story about plums that goes on for a while. DO AHEAD Marinate overnight.');
   assert.strictEqual(parseLayout(page.filter(l => l.x < 600)), null);
 });
+
+test('reads a tilted page the same, with halves and quarters repaired', () => {
+  const { parseLayout } = require('../app/src/main/assets/recipe.js');
+  const tilt = 0.05;
+  const at = (x, y, t, h = 30, w = t.length * 9) => ({ t, h, w: Math.min(w, x < 600 ? 450 : 750), a: tilt,
+    x: Math.round(x * Math.cos(tilt) - y * Math.sin(tilt)), y: Math.round(y * Math.cos(tilt) + x * Math.sin(tilt)) });
+  const page = [
+    at(180, 200, 'Plum Chicken with', 80), at(180, 290, 'Ginger Rice', 70),
+    at(690, 440, 'A long story about plums that goes on and on for a while.', 34),
+    at(170, 480, '1.8 kg chicken thighs (bone in,'), at(170, 518, 'skin on)'), at(168, 560, '100 g light brown'), at(200, 598, 'sugar'),
+    at(166, 640, '125 ml (4 fl oz/h cup) vinegar'), at(166, 680, '60 ml (2 f oz/ya cup) lime juice'), at(164, 720, 'h shallot, sliced'),
+    at(688, 620, '1 Season the chicken and leave it to rest for a'), at(688, 660, 'few minutes.'),
+    at(686, 760, '2 Roast until golden and serve.'), at(680, 850, 'DO AHEAD Marinate overnight.')
+  ];
+  const r = parseLayout(page);
+  assert.strictEqual(r.title, 'Plum Chicken with Ginger Rice');
+  assert.deepStrictEqual(r.ingredients, ['1.8 kg chicken thighs (bone in, skin on)', '100 g light brown sugar', '125 ml (4 fl oz/½ cup) vinegar',
+    '60 ml (2 f oz/¼ cup) lime juice', '½ shallot, sliced']);
+  assert.deepStrictEqual(r.steps, ['Season the chicken and leave it to rest for a few minutes.', 'Roast until golden and serve.']);
+  assert.match(r.description, /^A long story/);
+});

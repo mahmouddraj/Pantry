@@ -1688,6 +1688,11 @@ const app = (() => {
     },
     scanned(text, error, layout) {
       let page = null;
+      // Kept in the log so a page that reads badly can be looked into.
+      if (layout) {
+        const where = JSON.parse(layout).map(l => [l.x, l.y, l.w, l.h, l.a].join(',') + ' ' + l.t).join(' | ');
+        for (let i = 0; i < where.length; i += 3800) log('scan lines: ' + where.slice(i, i + 3800));
+      }
       try { page = layout ? Recipe.parseLayout(JSON.parse(layout)) : null; } catch (e) { log('scan layout: ' + e.message); }
       log('scan: ' + (error || (text || '').length + ' characters, ' + (page ? 'read as columns' : 'read as text')));
       if (!(view === 'list' || view === 'detail' || (view === 'loading' && waiting === 'scan'))) return;

@@ -275,10 +275,13 @@ public class MainActivity extends Activity {
         JSONArray lines = new JSONArray();
         for (Text.TextBlock block : result.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
-                android.graphics.Rect box = line.getBoundingBox();
-                if (box == null) continue;
-                lines.put(new JSONObject().put("t", line.getText()).put("x", box.left).put("y", box.top)
-                        .put("w", box.width()).put("h", box.height()));
+                // The corners give the true size of a line on a page photographed at a tilt.
+                android.graphics.Point[] c = line.getCornerPoints();
+                if (c == null || c.length < 4) continue;
+                lines.put(new JSONObject().put("t", line.getText()).put("x", c[0].x).put("y", c[0].y)
+                        .put("w", Math.round(Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y)))
+                        .put("h", Math.round(Math.hypot(c[3].x - c[0].x, c[3].y - c[0].y)))
+                        .put("a", Math.round(Math.atan2(c[1].y - c[0].y, c[1].x - c[0].x) * 10000) / 10000.0));
             }
         }
         return lines.toString();

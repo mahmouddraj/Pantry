@@ -306,15 +306,46 @@
 
   // A photographed page: each line of text with where it sits. Cookbooks often set
   // ingredients and method side by side, which plain text runs together.
+  // Text readers often see a printed half or quarter as a stray letter. Where the line
+  // also gives millilitres, those say which cup measure it was.
+  const CUPS = { 60: '¼', 80: '⅓', 125: '½', 160: '⅔', 180: '¾' };
+  function fractions(line) {
+    const ml = /(\d+)\s*ml\b/i.exec(line);
+    return line
+      .replace(/\/\s*(?:h|a|ya|va|%|¥2|%2)\s*(?=cups?\b)/gi, all => '/' + ((ml && CUPS[ml[1]]) || (/a/i.test(all) ? '¼' : '½')) + ' ')
+      .replace(/(\d)%(?=\s*(?:oz|inch|cm|cups?)\b)/g, '$1½')
+      .replace(/(\d)h(?=\s*(?:inch|cm|cups?|tsp|tbsp|teaspoons?|tablespoons?)\b)/g, '$1½')
+      .replace(/(^|[\s(])h(?=\s+(?:cups?|inch|tsp|tbsp|teaspoons?|tablespoons?|pineapple|shallot|onion|lemon|lime|bunch|avocado|capsicum)\b)/g, '$1½');
+  }
+
   function parseLayout(boxes) {
-    let lines = (boxes || []).map(b => ({ ...b, t: String(b.t || '').replace(/\s+/g, ' ').trim() })).filter(b => b.t);
+    let lines = (boxes || []).map(b => ({ ...b, t: fractions(String(b.t || '').replace(/\s+/g, ' ').trim()) })).filter(b => b.t);
     if (lines.length < 10) return null;
+    // Straighten a page photographed at a tilt: turn every line back by the usual angle.
+    const angles = lines.filter(l => l.w > l.h * 5).map(l => l.a || 0).sort((a, b) => a - b);
+    const tilt = angles[angles.length >> 1] || 0;
+    if (tilt) {
+      const cos = Math.cos(tilt), sin = Math.sin(tilt);
+      lines = lines.map(l => {
+        // The middle of the line's left end.
+        const x = l.x - (l.h / 2) * Math.sin(l.a || 0), y = l.y + (l.h / 2) * Math.cos(l.a || 0);
+        return { ...l, x: x * cos + y * sin, y: y * cos - x * sin - l.h / 2 };
+      });
+    }
     const size = lines.map(l => l.h).sort((a, b) => a - b)[lines.length >> 1];
     const byY = (a, b) => a.y + a.h / 2 - (b.y + b.h / 2);
     // Page numbers with the book's name under the recipe.
     lines = lines.filter(l => !/^\d{1,4}\s+[A-Z][A-Z '&-]{3,}$|^[A-Z][A-Z '&-]{3,}\s+\d{1,4}$/.test(l.t));
-    const big = lines.filter(l => l.h > size * 1.7 && l.t.length > 3).sort(byY);
-    const title = big.map(l => l.t).join(' ');
+    // The title: the largest print, and any lines of about that size right by it.
+    const tallest = lines.filter(l => l.t.length > 3).reduce((top, l) => (l.h > top.h ? l : top), { h: 0 });
+    const big = tallest.h > size * 1.5 ? [tallest] : [];
+    for (let found = true; found && big.length && big.length < 3;) {
+      const next = lines.find(l => !big.includes(l) && l.h > tallest.h * 0.7 && l.h > size * 1.4 && l.t.length > 3
+        && big.some(b => Math.abs(byY(l, b)) < tallest.h * 1.6));
+      found = Boolean(next);
+      if (next) big.push(next);
+    }
+    const title = big.sort(byY).map(l => l.t).join(' ').slice(0, 120);
     lines = lines.filter(l => !big.includes(l));
     let servings = '';
     lines = lines.filter(l => {
@@ -361,7 +392,12 @@
     let margin = 0;
     for (const l of end < 0 ? first : first.slice(0, end)) {
       if (/^ingredients?:?$/i.test(l.t)) continue;
-      if (ingredients.length && (l.x > margin + size * 0.6 || l.t.startsWith('('))) ingredients[ingredients.length - 1] += ' ' + l.t;
+      const before = ingredients[ingredients.length - 1] || '';
+      // A line starting with an amount is always a new ingredient, and an open bracket only
+      // carries on to the line that closes it, since the reader can lose one.
+      const open = before.split('(').length > before.split(')').length;
+      const unfinished = !/^[\d¼½¾⅓⅔⅛]/.test(l.t) && (/[,(]$|\b(and|or|with)$/i.test(before) || (open && l.t.includes(')')));
+      if (before && (l.x > margin + size * 0.6 || unfinished || /^[(.,)]/.test(l.t))) ingredients[ingredients.length - 1] += ' ' + l.t.replace(/^\.\s*/, '');
       else { ingredients.push(l.t); margin = l.x; }
     }
 
