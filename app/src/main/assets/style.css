@@ -258,3 +258,8 @@ main.reading-aloud { padding-bottom: 140px; }
   body.plan main > .link, body.shop main > .link { display: block; }
   body.freezer main > .chips.scroll { margin-top: 12px; margin-left: auto; margin-right: auto; padding: 0; }
 }
+
+/* Shopping rows: Have, delete and Buy. */
+.buy { gap: 4px; }
+.buy .icon { width: 36px; }
+.buy .buynow { padding: 0 14px; }

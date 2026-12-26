@@ -1346,18 +1346,28 @@ const app = (() => {
     const list = Shopping.build(meals().filter(m => m.date >= days[0] && m.date <= days[6]),
       recipes.map(r => ({ ...r, ingredients: r.ingredients.map(measured) })));
     const have = list.filter(i => staples().includes(i.key));
-    const need = list.filter(i => !staples().includes(i.key));
+    const wanted = list.filter(i => !staples().includes(i.key));
     const extras = plan.filter(m => m.of === 'item').sort((a, b) => a.id.localeCompare(b.id));
     const tickId = item => 'tick-' + days[0] + '-' + item.key;
     // A tick lapses if the amount needed has since changed.
     const ticked = item => plan.some(m => m.id === tickId(item) && m.done && m.amount === item.amount);
     const change = next => { if (savePlan(next)) shopping(true); };
+    // Deleted for this week only, and back again if the amount needed changes.
+    const deleted = item => plan.some(m => m.id === tickId(item) && m.removed && m.amount === item.amount);
+    const need = wanted.filter(i => !deleted(i));
+    const gone = wanted.filter(deleted);
+    const mark = (i, fields) => {
+      // Old weeks' ticks are no longer needed.
+      const cut = Plan.addDays(days[0], -56);
+      change(put(plan.filter(m => m.of !== 'tick' || m.week >= cut), record(tickId(i), 'tick', { week: days[0], amount: i.amount, ...fields })));
+    };
+    const bin = (name, onclick) => iconButton('clear', 'Delete ' + name, onclick);
 
     const row = (label, note, done, toggle, search, action, id) => {
       const box = el('input', { type: 'checkbox', checked: done, onchange: () => toggle(box.checked) });
       return el('div', { className: done ? 'buy done' : 'buy' },
         el('label', {}, box, el('span', {}, ...label, note && el('small', { textContent: note }))),
-        action, el('button', { className: 'buynow', textContent: 'Buy', ariaLabel: 'Buy ' + search + ' at Coles', onclick: () => shop(id) }));
+        ...action, el('button', { className: 'buynow', textContent: 'Buy', ariaLabel: 'Buy ' + search + ' at Coles', onclick: () => shop(id) }));
     };
     const total = need.length + extras.length;
     const got = need.filter(ticked).length + extras.filter(e => e.done).length;
@@ -1370,11 +1380,7 @@ const app = (() => {
     };
     input.onkeydown = e => { if (e.key === 'Enter') add(); };
 
-    const tick = (i, done) => {
-      // Old weeks' ticks are no longer needed.
-      const cut = Plan.addDays(days[0], -56);
-      change(put(plan.filter(m => m.of !== 'tick' || m.week >= cut), record(tickId(i), 'tick', { week: days[0], done, amount: i.amount })));
-    };
+    const tick = (i, done) => mark(i, { done });
     const tickExtra = (id, done) => change(plan.map(m => (m.id === id ? { ...m, done } : m)));
 
     // Steps through what's left on the Coles website, starting at the tapped item.
@@ -1393,7 +1399,8 @@ const app = (() => {
     }
 
     const itemRow = i => row([el('b', { textContent: i.amount ? i.amount + ' ' : '' }), i.name], i.recipes.join(', '), ticked(i),
-      done => tick(i, done), i.name, small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name), tickId(i));
+      done => tick(i, done), i.name, [small('Have', () => share('staples', [...staples(), i.key]) && shopping(true), 'Always have ' + i.name),
+        bin(i.name, () => mark(i, { done: false, removed: true }))], tickId(i));
 
     const groups = Shopping.ORDER.map(a => [a, need.filter(i => i.aisle === a)]).filter(([, items]) => items.length);
     const text = () => [...extras.filter(e => !e.done).map(e => e.title),
@@ -1413,13 +1420,16 @@ const app = (() => {
         el('progress', { value: got, max: total, ariaLabel: 'Shopping progress' })),
       extras.length && section('My items', ...extras.map(e => row([e.title], '', e.done,
         done => tickExtra(e.id, done), e.title,
-        small('✕', () => change(plan.filter(m => m.id !== e.id)), 'Remove ' + e.title), e.id))),
+        [bin(e.title, () => change(plan.filter(m => m.id !== e.id)))], e.id))),
       (need.length > 0 || extras.length > 0) && button('Shop at Coles', () => shop()),
       ...groups.map(([name, items]) => section(name, ...items.map(itemRow))),
       !list.length && el('p', { className: 'meta empty', textContent: 'Plan some meals for this week and their ingredients appear here.' }),
       have.length && el('details', { className: 'panel' }, el('summary', { textContent: 'Already have (' + have.length + ')' }),
         ...have.map(i => el('div', { className: 'buy' }, el('span', { textContent: i.name }),
           small('Need it', () => share('staples', staples().filter(k => k !== i.key)) && shopping(true))))),
+      gone.length && el('details', { className: 'panel' }, el('summary', { textContent: 'Deleted this week (' + gone.length + ')' }),
+        ...gone.map(i => el('div', { className: 'buy' }, el('span', { textContent: i.name }),
+          small('Put back', () => mark(i, { done: false }), 'Put back ' + i.name)))),
       (need.length > 0 || extras.length > 0) && button('Share list', () => Native.share(text()), 'tonal'),
       extras.some(e => e.done) && button('Clear ticked items of mine', () => change(plan.filter(m => m.of !== 'item' || !m.done)), 'text'),
       navigation('Shop'));
