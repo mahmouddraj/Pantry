@@ -130,7 +130,13 @@ const app = (() => {
     recipes = live;
     tombstones = dead;
     plan = meals;
+    noteMarinades();
     return true;
+  }
+
+  function noteMarinades() {
+    const ids = JSON.stringify(recipes.filter(Recipe.marinates).map(r => r.id));
+    if (ids !== setting('ahead')) Native.setSetting?.('ahead', ids);
   }
 
   // Stamps what changed and remembers deletions, so other devices can follow.
@@ -950,6 +956,11 @@ const app = (() => {
       drawCourses();
     })));
     drawCourses();
+    let ahead = old.ahead || '';
+    const aheadPicker = el('div', { className: 'chips' });
+    const drawAhead = () => aheadPicker.replaceChildren(...[['Automatic', ''], ['Yes', 'yes'], ['No', 'no']].map(([label, value]) =>
+      chip(label, ahead === value, () => { ahead = value; drawAhead(); })));
+    drawAhead();
     let photo = old.photo || '';
     const preview = el('div', { className: 'photo-field' });
     const drawPhoto = () => {
@@ -971,6 +982,7 @@ const app = (() => {
       el('div', {}, el('h3', { textContent: 'Course' }), coursePicker),
       tagPicker('type'),
       tagPicker('cuisine'),
+      el('div', {}, el('h3', { textContent: 'Marinate the day before' }), aheadPicker),
       add('image', 'Photo link (https)', old.image),
       add('servings', 'Serves', old.servings),
       timeField('prep', 'Prep time', old.prep),
@@ -1013,6 +1025,8 @@ const app = (() => {
         // Store a tag only when it was changed, so automatic ones can still improve.
         for (const key in picked) if (picked[key] !== tags[key]) next[key] = picked[key];
         if (course !== tags.course) next.course = course;
+        if (ahead) next.ahead = ahead;
+        else delete next.ahead;
         const twin = !saved && Recipe.duplicate(next, recipes);
         if (twin && !ask('Already saved', 'You already have "' + twin.title + '". Save another copy?', 'Save copy')) return;
         if (persist([...recipes.filter(x => x.id !== next.id), next])) detail(next);
@@ -1102,6 +1116,7 @@ const app = (() => {
     const days = el('div', { className: 'chips' });
     const reminders = el('div', { className: 'chips' });
     const defrost = el('div', { className: 'chips' });
+    const marinade = el('div', { className: 'chips' });
     const weeknights = el('div', { className: 'chips' });
     function draw() {
       people.textContent = household() || 'Recipe';
@@ -1115,6 +1130,8 @@ const app = (() => {
         chip(label, setting('remind') === hour, () => { Native.remind?.(hour); draw(); })));
       defrost.replaceChildren(...[['Off', ''], ['8 pm', 'on']].map(([label, value]) =>
         chip(label, setting('defrost') === value, () => { Native.defrost?.(value === 'on'); draw(); })));
+      marinade.replaceChildren(...[['Off', ''], ['9 am', '9'], ['12 pm', '12'], ['6 pm', '18']].map(([label, hour]) =>
+        chip(label, setting('marinate') === hour, () => { Native.marinate?.(hour); draw(); })));
     }
     const step = by => { setHousehold(Math.max(0, Math.min(20, household() + by))); draw(); };
     draw();
@@ -1126,6 +1143,7 @@ const app = (() => {
       el('p', { className: 'meta', textContent: 'Quick means 30 minutes, or 45 if nothing quicker is left. Recipes with no time don’t count.' }),
       el('h3', { textContent: 'Remind me what’s for dinner' }), reminders,
       el('h3', { textContent: 'Remind me to defrost, the night before' }), defrost,
+      el('h3', { textContent: 'Remind me to marinate, the day before' }), marinade,
       el('p', { className: 'meta', textContent: 'Reminders are for this phone only.' }),
       button('Done', dismiss));
   }
@@ -1297,6 +1315,12 @@ const app = (() => {
     Native.calendar?.(String(Plan.parse(days[0]).getTime()), String(Plan.parse(Plan.addDays(days[6], 1)).getTime()), ask);
   }
 
+  // Leftovers and freezer meals are already cooked.
+  const marinadeNote = (m, today) => {
+    if (m.of || m.freezerId || m.leftoverOf || m.date <= today || !Recipe.marinates(recipeOf(m))) return '';
+    return m.date === Plan.addDays(today, 1) ? 'Marinate today' : 'Marinate the day before';
+  };
+
   function planner(keepScroll) {
     const at = keepScroll === true ? window.scrollY : 0;
     origin = 'plan';
@@ -1319,6 +1343,8 @@ const app = (() => {
         iconButton('back', 'Next week', move(7), 'icon flip')),
       ...usedCards(),
       button('Plan my week', () => fillWeek(days)),
+      !setting('marinate') && plan.some(m => days.includes(m.date) && m.date > today && marinadeNote(m, today))
+        && button('Remind me to marinate', () => { Native.marinate?.('18'); say('Reminder on', 'At 6 pm the day before. Change the time in Plan settings.'); planner(true); }, 'tonal'),
       !connected && button('Use my calendar', () => loadEvents(days, true), 'text'),
       calendarNote && el('p', { className: 'meta', textContent: calendarNote }),
       earlier > 0 && el('button', { className: 'link', textContent: 'Show earlier days (' + earlier + ')', onclick: () => { showEarlier = true; planner(true); } }),
@@ -1333,7 +1359,8 @@ const app = (() => {
             return el('button', { className: 'meal', onclick: () => mealSheet(m) },
               el('div', { className: 'thumb' }, r ? placeholder(r) : el('span', { textContent: m.freezerId ? '❄️' : '🍽️' }), r && photoOf(r) && picture(photoOf(r))),
               el('div', {}, el('b', { textContent: (m.lunch ? 'Lunch · ' : '') + (r?.title || m.title) }),
-                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings, m.double && (m.freeze ? (m.stored ? 'Half in the freezer' : 'Double batch, freeze half') : 'Double batch')].filter(Boolean).join(' · ') })));
+                el('small', { textContent: [r?.minutes && duration(r.minutes), r && m.servings && 'Serves ' + m.servings, m.double && (m.freeze ? (m.stored ? 'Half in the freezer' : 'Double batch, freeze half') : 'Double batch'),
+                  marinadeNote(m, today)].filter(Boolean).join(' · ') })));
           }),
           el('button', { className: 'link', textContent: '+ Add', ariaLabel: 'Add to ' + dayName(day), onclick: () => picker(day) }));
       }),
@@ -1585,6 +1612,7 @@ const app = (() => {
       existing && button('Delete', () => { if (savePlan(plan.filter(m => m.id !== existing.id))) redraw(); }, 'text'));
   }
 
+  noteMarinades();
   discover();
   if (!(setting('repo') && setting('token'))) findPictures();
   syncSoon();

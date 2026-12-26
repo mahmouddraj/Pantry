@@ -656,7 +656,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == NOTIFY) {
             boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
-            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").remove("defrost").commit();
+            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").remove("defrost").remove("marinate").commit();
             Reminder.schedule(this);
             call("app.reminderSet", granted ? null
                     : "To get reminders, allow Notifications for Pantry in Android Settings \u2192 Apps \u2192 Pantry.");
@@ -1140,6 +1140,17 @@ public class MainActivity extends Activity {
             getSharedPreferences("sync", MODE_PRIVATE).edit().putString("defrost", on ? "on" : "").commit();
             Reminder.schedule(MainActivity.this);
             if (on && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+            }
+        }
+
+        @JavascriptInterface
+        public void marinate(String hour) {
+            if (!hour.matches("|[0-9]|1[0-9]|2[0-3]")) return;
+            getSharedPreferences("sync", MODE_PRIVATE).edit().putString("marinate", hour).commit();
+            Reminder.schedule(MainActivity.this);
+            if (!hour.isEmpty() && Build.VERSION.SDK_INT >= 33
                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
             }

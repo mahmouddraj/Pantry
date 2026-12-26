@@ -607,7 +607,17 @@
     [/(\d)\s*°\s*F\b/g, '$1 degrees Fahrenheit'], [/(\d)\s*[–-]\s*(?=\d)/g, '$1 to '], [/\s+/g, ' ']];
   const spoken = text => SAID.reduce((out, [from, to]) => out.replace(from, to), String(text)).trim();
 
-  const api = { parseLayout, spoken, toUS, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  // Whether to start on it the day before. The cook's own choice wins; otherwise a sentence
+  // has to mention marinating and a long wait, so "make the sauce a day ahead" doesn't count.
+  function marinates(r) {
+    if (!r) return false;
+    if (r.ahead) return r.ahead === 'yes';
+    const text = [r.description, ...(r.ingredients || []), ...(r.steps || [])].join('. ');
+    return text.split(/[.!?]+(?=\s|$)/).some(s => /marinat|marinade|\bbrin(e|ed|ing)\b|\bsoak/i.test(s)
+      && /overnight|\b(day|night) (before|ahead|in advance)\b|\b([4-9]|1\d|24|48)\s*(hours?|hrs?)\b/i.test(s));
+  }
+
+  const api = { marinates, parseLayout, spoken, toUS, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

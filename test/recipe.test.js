@@ -257,3 +257,15 @@ test('reads a tilted page the same, with halves and quarters repaired', () => {
   assert.deepStrictEqual(r.steps, ['Season the chicken and leave it to rest for a few minutes.', 'Roast until golden and serve.']);
   assert.match(r.description, /^A long story/);
 });
+
+test('knows which recipes to marinate the day before', () => {
+  const { marinates } = require('../app/src/main/assets/recipe.js');
+  const steps = (...s) => ({ steps: s });
+  assert.ok(marinates(steps('Coat the chicken in the marinade and refrigerate overnight.')));
+  assert.ok(marinates(steps('Marinate for at least 4 hours.')));
+  assert.ok(marinates({ description: 'DO AHEAD The chicken can be dry brined 1 day ahead.' }));
+  assert.ok(!marinates(steps('Marinate for 30 minutes.', 'Roast for 1 hour.')));
+  assert.ok(!marinates(steps('The sauce can be made a day ahead.')));
+  assert.ok(!marinates({ ahead: 'no', steps: ['Marinate overnight.'] }));
+  assert.ok(marinates({ ahead: 'yes', steps: [] }));
+});
