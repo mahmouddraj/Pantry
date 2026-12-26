@@ -210,3 +210,12 @@ body.discover main { padding-bottom: 96px; }
 main.reading-aloud { padding-bottom: 140px; }
 .step-card.speaking { margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-radius: 12px; background: var(--secondary); color: var(--on-secondary); opacity: 1; }
 .step-card.speaking b { background: var(--container); color: var(--on); }
+
+/* Settings: compact rows. */
+.group { padding: 12px 0 4px; }
+.group h3 { margin: 0 0 4px; }
+.row { min-height: 52px; padding: 6px 16px; }
+.row > span { flex: 1; min-width: 0; }
+.row small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.choice b { flex: 1; font-weight: 400; }
+.choice select { border: 0; background: none; color: var(--primary); font: inherit; font-size: 14px; font-weight: 500; text-align: right; }

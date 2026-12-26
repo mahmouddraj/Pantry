@@ -87,6 +87,9 @@ const app = (() => {
     restore: 'M19.400 10A7.500 7.500 0 005.400 8 6 6 0 006 20h13a5 5 0 00.400-10zM17 13l-5 5-5-5h3V9h4v4z',
     update: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
     clear: 'M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z',
+    theme: 'M20 15.3l3.300-3.300L20 8.700V4h-4.700L12 .700 8.700 4H4v4.700L.700 12 4 15.300V20h4.700l3.300 3.300 3.300-3.300H20zM12 18V6a6 6 0 010 12z',
+    units: 'M21 6H3a2 2 0 00-2 2v8a2 2 0 002 2h18a2 2 0 002-2V8a2 2 0 00-2-2zm0 10H3V8h2v4h2V8h2v4h2V8h2v4h2V8h2v4h2V8h2z',
+    textsize: 'M9 4v3h5v12h3V7h5V4zm-6 8h3v7h3v-7h3V9H3z',
     discover: 'M12 2a10 10 0 100 20 10 10 0 000-20zm2.200 12.200L6 18l3.800-8.200L18 6z',
     share: 'M18 16c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 000-1.2L16 7.2A3 3 0 1015 5v.6L7.9 9.8a3 3 0 100 4.4l7.1 4.2V19a3 3 0 103-3z'
   };
@@ -275,8 +278,8 @@ const app = (() => {
         input.value = '';
         change([...new Set([...added, name])], removed.filter(x => x !== name));
       }, 'tonal'),
-      button('Done', closeSheet, 'text'));
-    main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
+      button('Done', () => dismiss(), 'text'));
+    main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') dismiss(); } }, sheet));
   }
 
   const SIZES = [['Small', 'small'], ['Medium', 'medium'], ['Large', 'large'], ['Extra large', 'xlarge']];
@@ -290,47 +293,42 @@ const app = (() => {
     return select;
   }
 
+  // A row whose value is picked from the phone's own list.
+  function choiceRow(name, title, options, value, pick) {
+    const select = el('select', { ariaLabel: title }, ...options.map(([label, v]) => el('option', { textContent: label, value: v })));
+    select.value = value;
+    select.onchange = () => { const at = window.scrollY; pick(select.value); settings(); window.scrollTo(0, at); };
+    return el('label', { className: 'row choice' }, icon(name), el('b', { textContent: title }), select);
+  }
+
   function settings() {
     const connected = !!(setting('repo') && setting('token'));
     const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
-    const mode = setting('theme');
-    const modes = el('div', { className: 'segments' }, ...[['Auto', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) =>
-      el('button', { textContent: label, className: mode === value ? 'selected' : '', ariaPressed: String(mode === value),
-        onclick: () => {
-          const at = window.scrollY;
-          Native.setSetting('theme', value);
-          Native.appearance?.(value);
-          settings();
-          window.scrollTo(0, at);
-        } })));
+    const sites = sources().map(x => x.name).join(', ');
+    // Once connected, joining again is only needed when the token is running out.
+    const canJoin = !connected || (tokenDays() ?? 99) <= 14;
     show('settings', appBar('Settings', backToTab),
-      group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
-      group('Measurements', unitChoice(settings),
-        el('p', { className: 'meta', textContent: 'Changes how recipes and the shopping list read, not what is saved.' })),
-      group('Recipe text size',
-        el('div', { className: 'segments' }, ...SIZES.map(([label, value]) => el('button', {
-          textContent: label, className: textSize() === value ? 'selected' : '', ariaPressed: String(textSize() === value),
-          onclick: () => { const at = window.scrollY; Native.setSetting('textSize', value); settings(); window.scrollTo(0, at); }
-        })))),
-      group('Discover',
-        listRow('discover', 'Recipe websites', 'Add or remove', websiteSheet)),
-      group('Recipe lists',
-        ...Object.keys(TAGS).map(key => listRow('filter', TAGS[key].title, 'Add or remove', () => tagSheet(key)))),
+      group('Display',
+        choiceRow('theme', 'Theme', [['Same as phone', ''], ['Light', 'light'], ['Dark', 'dark']], setting('theme'),
+          value => { Native.setSetting('theme', value); Native.appearance?.(value); }),
+        choiceRow('units', 'Measurements', UNITS, units(), value => Native.setSetting('units', value)),
+        choiceRow('textsize', 'Recipe text size', SIZES, textSize(), value => Native.setSetting('textSize', value))),
+      group('Recipes',
+        listRow('discover', 'Recipe websites', sites || 'None', websiteSheet),
+        ...Object.keys(TAGS).map(key => listRow('filter', TAGS[key].title, tagList(key).join(', ') || 'None', () => tagSheet(key)))),
       group('Sync and family',
         listRow('sync', 'Sync', el('small', { id: 'sync', textContent: syncNote || (connected ? 'Ready' + expiry : 'Not set up') }), syncSheet),
-        connected && listRow('invite', 'Invite family', 'Share recipes, plans and the shopping list', inviteSheet),
-        listRow('join', 'Join with an invite', 'Use a code a family member sent you', joinSheet)),
-      group('Your data',
-        listRow('backup', 'Back up recipes', 'Save a copy to a file (photos not included)', () => Native.exportBackup(JSON.stringify([...recipes, ...plan]))),
+        connected && listRow('invite', 'Invite family', '', inviteSheet),
+        canJoin && listRow('join', 'Join with an invite', '', joinSheet)),
+      group('Backup',
+        listRow('backup', 'Back up recipes', 'Photos not included', () => Native.exportBackup(JSON.stringify([...recipes, ...plan]))),
         listRow('restore', 'Restore from backup', '', () => Native.importBackup())),
-      group('App',
-        listRow('update', 'Check for update', '', () => {
+      group('About',
+        listRow('update', 'Check for update', el('small', { id: 'update', textContent: 'Version ' + Native.version() }), () => {
           document.getElementById('update').textContent = 'Checking…';
           Native.checkUpdate();
         }),
-        el('p', { className: 'meta', id: 'update', textContent: 'Version ' + Native.version() })),
-      group('Help',
-        listRow('share', 'Share logs', 'Includes imported links and errors, not your token', () => Native.shareLog()),
+        listRow('share', 'Share logs', 'For fixing problems. Your token is left out.', () => Native.shareLog()),
         listRow('clear', 'Clear logs', '', () => { Native.clearLog(); say('Logs cleared'); }),
         // Only for a phone that still has some from before.
         [...recipes, ...plan].some(isSample) && listRow('clear', 'Remove sample data', '', removeSample)));
@@ -1059,7 +1057,12 @@ const app = (() => {
     else if (view === 'list') home();
     else if (view === 'discover' && document.activeElement?.tagName !== 'INPUT') discover(true);
   };
-  const dismiss = () => (['plan', 'shop', 'freezer'].includes(view) ? redraw() : closeSheet());
+  const dismiss = () => {
+    if (view !== 'settings') return ['plan', 'shop', 'freezer'].includes(view) ? redraw() : closeSheet();
+    const at = window.scrollY;
+    settings();
+    window.scrollTo(0, at);
+  };
 
   function setHousehold(value) {
     const today = Plan.key(new Date());
