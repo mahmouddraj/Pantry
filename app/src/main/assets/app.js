@@ -750,6 +750,11 @@ const app = (() => {
     onclick: event => { event.stopPropagation(); Native.timer(t.seconds, 'Pantry: ' + t.label); }
   }));
 
+  // An unfolded phone has room for the ingredients beside the method.
+  const roomy = window.matchMedia('(min-width: 700px)');
+  let relayout = null;
+  roomy.addEventListener('change', () => { if (view === 'detail') relayout?.(); });
+
   function detail(r, wanted) {
     const ticked = new Set();
     const base = parseInt(r.servings, 10) || 0;
@@ -840,7 +845,9 @@ const app = (() => {
       if (player) return say1();
       const cards = [...panels.Method.querySelectorAll('.step-card')];
       // From the method, carry on at the first step not yet ticked off.
-      at = panels.Method.hidden || !cards.length ? 0 : Math.max(0, cards.findIndex(c => !c.classList.contains('done'))) + 1;
+      const next = Math.max(0, cards.findIndex(c => !c.classList.contains('done')));
+      const onMethod = roomy.matches ? next > 0 : !panels.Method.hidden;
+      at = onMethod && cards.length ? next + 1 : 0;
       const move = by => () => { at += by; say1(); };
       const control = (label, onclick) => el('button', { textContent: label, ariaLabel: label, onclick });
       player = el('div', { className: 'player' }, el('b'), el('div', {},
@@ -852,11 +859,16 @@ const app = (() => {
     }
 
     const tabs = el('div', { className: 'tabs', role: 'tablist' });
-    const open = name => {
+    let shown = 'Ingredients';
+    const open = wantedTab => {
+      shown = wantedTab;
+      // Side by side, the ingredients are always showing, so the tabs choose between the rest.
+      const name = roomy.matches && wantedTab === 'Ingredients' ? 'Method' : wantedTab;
       tabs.replaceChildren(...Object.keys(panels).map(key => el('button', {
         textContent: key, role: 'tab', ariaSelected: String(key === name), onclick: () => open(key) })));
-      for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== name;
+      for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== name && !(roomy.matches && key === 'Ingredients');
     };
+    relayout = () => open(shown);
 
     show('detail',
       el('div', { className: photoOf(r) ? 'hero photo' : 'hero' },
@@ -874,11 +886,14 @@ const app = (() => {
       stats.length && el('div', { className: 'stats' }, ...stats),
       r.description && el('p', { className: 'description', textContent: r.description, onclick: e => e.currentTarget.classList.toggle('open') }),
       button('Add to meal plan', () => daySheet(current(r)), 'tonal'),
-      tabs,
-      el('div', { className: 'tools' }, scaleButton, el('button', { className: 'link', textContent: 'Read aloud', onclick: readAloud }),
-        sizePicker(size => { for (const panel of Object.values(panels)) panel.className = 'reading ' + size; })),
-      ...Object.values(panels));
-    for (const panel of Object.values(panels)) panel.className = 'reading ' + textSize();
+      el('div', { className: 'cooking' }, tabs,
+        el('div', { className: 'tools' }, scaleButton, el('button', { className: 'link', textContent: 'Read aloud', onclick: readAloud }),
+          sizePicker(size => { resize(size); })),
+        ...Object.values(panels)));
+    function resize(size) {
+      for (const [key, panel] of Object.entries(panels)) panel.className = 'reading ' + size + ' for-' + key.toLowerCase();
+    }
+    resize(textSize());
     open('Ingredients');
     draw();
   }

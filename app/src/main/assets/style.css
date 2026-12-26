@@ -219,3 +219,42 @@ main.reading-aloud { padding-bottom: 140px; }
 .row small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .choice b { flex: 1; font-weight: 400; }
 .choice select { border: 0; background: none; color: var(--primary); font: inherit; font-size: 14px; font-weight: 500; text-align: right; }
+
+/* Narrow phones: the recipe toolbar moves to a second line rather than splitting words. */
+.tools { flex-wrap: wrap; gap: 0 12px; }
+.tools > * { white-space: nowrap; }
+@media (max-width: 400px) { .scale svg { display: none; } }
+
+/* Unfolded and landscape: navigation down the side, and the width put to use. */
+@media (min-width: 600px) {
+  nav { top: 0; right: auto; width: 88px; height: auto; flex-direction: column; justify-content: center; border-top: 0; border-right: 1px solid var(--line); }
+  nav button { flex: 0 1 72px; min-height: 0; }
+  body.discover main, body.list main, body.plan main, body.shop main, body.freezer main { padding-left: 104px; }
+  body.discover main, body.list main, body.plan main, body.shop main, body.freezer main { padding-bottom: 96px; }
+  body.discover header, body.list header, body.plan header, body.shop header, body.freezer header { margin-left: -16px; }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  body.plan main > :not(header, nav, .scrim, .fab), body.shop main > :not(header, nav, .scrim, .fab), body.freezer main > :not(header, nav, .scrim, .fab) {
+    max-width: 640px; margin-left: auto; margin-right: auto; }
+  .fab { bottom: 24px; }
+  body.settings main { columns: 2; column-gap: 16px; }
+  body.settings header { column-span: all; }
+  body.settings .group { break-inside: avoid; margin-top: 0; }
+  .scrim { justify-content: center; }
+  .sheet { max-width: 560px; }
+  .player { max-width: 560px; margin: 0 auto; }
+}
+@media (min-width: 700px) {
+  .cooking { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto auto 1fr; column-gap: 24px; align-items: start; }
+  .cooking .tools { grid-column: 1 / -1; grid-row: 1; justify-content: flex-start; gap: 24px; }
+  .cooking .tools select { margin-left: auto; }
+  .cooking .tabs { grid-column: 2; grid-row: 2; position: static; margin: 0; }
+  .cooking .tabs button:first-child { display: none; }
+  .cooking .for-ingredients { grid-column: 1; grid-row: 2 / span 2; }
+  .cooking .for-ingredients::before { content: 'Ingredients'; display: block; height: 49px; line-height: 48px; font-size: 14px; font-weight: 500; color: var(--primary); border-bottom: 1px solid var(--line); }
+  .cooking .for-method, .cooking .for-notes { grid-column: 2; grid-row: 3; }
+  body.detail .hero.photo { height: 320px; }
+}
+@media (min-width: 600px) {
+  body.plan main > .link, body.shop main > .link { display: block; }
+  body.freezer main > .chips.scroll { margin-top: 12px; margin-left: auto; margin-right: auto; padding: 0; }
+}

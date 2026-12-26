@@ -14,7 +14,7 @@
     <application android:label="Pantry" android:icon="@drawable/icon" android:allowBackup="true" android:fullBackupContent="@xml/backup_old" android:dataExtractionRules="@xml/backup"
         android:theme="@style/Pantry">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
