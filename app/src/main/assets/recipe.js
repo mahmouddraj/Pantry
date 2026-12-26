@@ -483,7 +483,15 @@
     }).filter(x => x.title && x.id !== 'rk-' && (x.ingredients.length || x.steps.length));
   }
 
-  const api = { toUS, parseKeeper, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  // Short forms and fractions written out, so a voice reads them properly.
+  const SAID = [[/(\d)\s*½/g, '$1 and a half'], [/(\d)\s*¼/g, '$1 and a quarter'], [/(\d)\s*¾/g, '$1 and three quarters'],
+    [/½/g, 'half a'], [/¼/g, 'a quarter'], [/¾/g, 'three quarters'], [/⅓/g, ' one third'], [/⅔/g, ' two thirds'], [/⅛/g, ' one eighth'],
+    [/\btbsps?\b\.?/gi, 'tablespoons'], [/\btsps?\b\.?/gi, 'teaspoons'], [/(\d)\s*ml\b/gi, '$1 millilitres'],
+    [/(\d)\s*kg\b/gi, '$1 kilograms'], [/(\d)\s*g\b/g, '$1 grams'], [/(\d)\s*°\s*C\b/g, '$1 degrees'],
+    [/(\d)\s*°\s*F\b/g, '$1 degrees Fahrenheit'], [/(\d)\s*[–-]\s*(?=\d)/g, '$1 to '], [/\s+/g, ' ']];
+  const spoken = text => SAID.reduce((out, [from, to]) => out.replace(from, to), String(text)).trim();
+
+  const api = { spoken, toUS, parseKeeper, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

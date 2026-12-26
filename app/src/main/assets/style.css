@@ -202,3 +202,11 @@ body.discover main { padding-bottom: 96px; }
 .reading.large { font-size: 19px; }
 .reading.xlarge { font-size: 23px; }
 .segments button { padding: 2px 4px; line-height: 1.2; }
+
+.player { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 16px 16px; border-radius: 20px 20px 0 0; background: var(--container); box-shadow: 0 -2px 12px rgba(0, 0, 0, .2); text-align: center; }
+.player div { display: flex; gap: 8px; margin-top: 8px; }
+.player button { flex: 1; min-height: 52px; border-radius: 26px; background: var(--secondary); color: var(--on-secondary); font-weight: 500; }
+.player button:disabled { opacity: .35; }
+main.reading-aloud { padding-bottom: 140px; }
+.step-card.speaking { margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-radius: 12px; background: var(--secondary); color: var(--on-secondary); opacity: 1; }
+.step-card.speaking b { background: var(--container); color: var(--on); }

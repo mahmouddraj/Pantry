@@ -109,7 +109,10 @@ const app = (() => {
   const appBar = (title, back) => el('header', {}, back && iconButton('back', 'Back', back), el('h1', { textContent: title }));
 
   function show(name, ...nodes) {
-    if (view === 'detail') Native.keepAwake(false);
+    if (view === 'detail') {
+      Native.keepAwake(false);
+      Native.stopSpeaking?.();
+    }
     view = name;
     document.body.className = name;
     main.replaceChildren(...nodes.filter(Boolean));
@@ -816,6 +819,45 @@ const app = (() => {
           if (ask('Delete ' + r.title + '?', "It will be removed from every synced phone. This can't be undone.", 'Delete') && persist(recipes.filter(x => x.id !== r.id))) leave();
         }, 'text'))
     };
+    // Reads the ingredients, then the method a step at a time.
+    let player = null;
+    let at = 0;
+    const cooking = () => !!panels.Method.querySelector('.chip.selected');
+    function say1() {
+      const cards = [...panels.Method.querySelectorAll('.step-card')];
+      cards.forEach((card, i) => card.classList.toggle('speaking', i === at - 1));
+      const lines = at ? [cards[at - 1].querySelector('p').textContent]
+        : [...ingredients.querySelectorAll('li')].map(li => li.textContent);
+      player.querySelector('b').textContent = at ? 'Step ' + at + ' of ' + cards.length : 'Ingredients';
+      player.querySelector('[aria-label=Previous]').disabled = !at;
+      player.querySelector('[aria-label=Next]').disabled = at >= cards.length;
+      open(at ? 'Method' : 'Ingredients');
+      if (at) cards[at - 1].scrollIntoView({ block: 'center' });
+      Native.speak(lines.map(Recipe.spoken).join('\n'));
+    }
+    function stopReading() {
+      Native.stopSpeaking();
+      Native.keepAwake(cooking());
+      player.remove();
+      player = null;
+      main.classList.remove('reading-aloud');
+      for (const card of panels.Method.querySelectorAll('.speaking')) card.classList.remove('speaking');
+    }
+    function readAloud() {
+      if (player) return say1();
+      const cards = [...panels.Method.querySelectorAll('.step-card')];
+      // From the method, carry on at the first step not yet ticked off.
+      at = panels.Method.hidden || !cards.length ? 0 : Math.max(0, cards.findIndex(c => !c.classList.contains('done'))) + 1;
+      const move = by => () => { at += by; say1(); };
+      const control = (label, onclick) => el('button', { textContent: label, ariaLabel: label, onclick });
+      player = el('div', { className: 'player' }, el('b'), el('div', {},
+        control('Previous', move(-1)), control('Repeat', move(0)), control('Next', move(1)), control('Stop', stopReading)));
+      main.append(player);
+      main.classList.add('reading-aloud');
+      Native.keepAwake(true);
+      say1();
+    }
+
     const tabs = el('div', { className: 'tabs', role: 'tablist' });
     const open = name => {
       tabs.replaceChildren(...Object.keys(panels).map(key => el('button', {
@@ -840,7 +882,7 @@ const app = (() => {
       r.description && el('p', { className: 'description', textContent: r.description, onclick: e => e.currentTarget.classList.toggle('open') }),
       button('Add to meal plan', () => daySheet(current(r)), 'tonal'),
       tabs,
-      el('div', { className: 'tools' }, scaleButton,
+      el('div', { className: 'tools' }, scaleButton, el('button', { className: 'link', textContent: 'Read aloud', onclick: readAloud }),
         sizePicker(size => { for (const panel of Object.values(panels)) panel.className = 'reading ' + size; })),
       ...Object.values(panels));
     for (const panel of Object.values(panels)) panel.className = 'reading ' + textSize();
@@ -1564,6 +1606,7 @@ const app = (() => {
       findPictures();
     },
     duration(key, minutes) { onDuration?.(key, Number(minutes) || 0); },
+    voiceFailed() { say("Can't read aloud", 'Check that text-to-speech is turned on in your phone settings.'); },
     imported(html, photos, error) {
       if (error) return say("Couldn't import", error);
       let found = [];

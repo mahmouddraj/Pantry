@@ -213,3 +213,10 @@ test('a Recipe Keeper export is read', () => {
     notes: 'top tip', favourite: true, rating: 4, nutrition: [['Calories', '571'], ['Fat', '41.5g']]
   }]);
 });
+
+test('writes short forms out for reading aloud', () => {
+  assert.equal(require('../app/src/main/assets/recipe.js').spoken('2½ tsp baking powder'), '2 and a half teaspoons baking powder');
+  assert.equal(require('../app/src/main/assets/recipe.js').spoken('½ cup milk'), 'half a cup milk');
+  assert.equal(require('../app/src/main/assets/recipe.js').spoken('Bake 25-30 minutes at 180°C'), 'Bake 25 to 30 minutes at 180 degrees');
+  assert.equal(require('../app/src/main/assets/recipe.js').spoken('200g flour, 250 ml milk'), '200 grams flour, 250 millilitres milk');
+});

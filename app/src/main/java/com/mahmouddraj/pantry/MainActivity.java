@@ -43,6 +43,9 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
+import android.speech.tts.TextToSpeech;
+import android.media.AudioManager;
+import java.util.Locale;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
@@ -411,6 +414,41 @@ public class MainActivity extends Activity {
         }
         String script = js.append(')').toString();
         runOnUiThread(() -> web.evaluateJavascript(script, null));
+    }
+
+    private TextToSpeech voice;
+    private boolean voiceReady;
+    private String unsaid;
+
+    private void speak(String text) {
+        if (voiceReady) {
+            int queue = TextToSpeech.QUEUE_FLUSH;
+            for (String line : text.split("\n")) {
+                voice.speak(line, queue, null, "recipe");
+                queue = TextToSpeech.QUEUE_ADD;
+            }
+            return;
+        }
+        unsaid = text;
+        if (voice != null) return;
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        voice = new TextToSpeech(getApplicationContext(), status -> runOnUiThread(() -> {
+            if (status != TextToSpeech.SUCCESS) {
+                voice = null;
+                call("app.voiceFailed");
+                return;
+            }
+            voiceReady = true;
+            voice.setLanguage(new Locale("en", "AU"));
+            if (unsaid != null) speak(unsaid);
+            unsaid = null;
+        }));
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (voice != null) voice.shutdown();
+        super.onDestroy();
     }
 
     private void toast(String text) {
@@ -958,6 +996,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void keepAwake(boolean on) {
             runOnUiThread(() -> root.setKeepScreenOn(on));
+        }
+
+        // Reads each line in turn, replacing anything already being read.
+        @JavascriptInterface
+        public void speak(String text) {
+            runOnUiThread(() -> MainActivity.this.speak(text));
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            runOnUiThread(() -> {
+                unsaid = null;
+                if (voiceReady) voice.stop();
+            });
         }
 
         @JavascriptInterface
