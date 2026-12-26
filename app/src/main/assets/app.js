@@ -223,6 +223,56 @@ const app = (() => {
     el('button', { textContent: label, className: setting('units') === value ? 'selected' : '', ariaPressed: String(setting('units') === value),
       onclick: () => { const at = window.scrollY; Native.setSetting('units', value); redo(); window.scrollTo(0, at); } })));
 
+  // The types and cuisines on offer: the usual ones, any a recipe uses and any added, less those removed.
+  const TAGS = {
+    type: { title: 'Types', one: 'type', usual: ['Beef', 'Chicken', 'Lamb', 'Pork', 'Seafood', 'Turkey', 'Vegetarian'] },
+    cuisine: { title: 'Cuisines', one: 'cuisine', usual: ['Australian', 'Chinese', 'Greek', 'Indian', 'Italian', 'Lebanese', 'Mexican', 'Thai'] }
+  };
+  const tagEdits = key => ({ added: [], removed: [], ...shared(key + 'Tags', {}) });
+  function tagsOf(r) {
+    const tags = Recipe.classify(r);
+    for (const key in TAGS) if (tagEdits(key).removed.includes(tags[key])) tags[key] = '';
+    return tags;
+  }
+  const tagList = key => {
+    const { added, removed } = tagEdits(key);
+    return [...new Set([...TAGS[key].usual, ...added, ...recipes.map(r => Recipe.classify(r)[key]).filter(Boolean)])]
+      .filter(v => !removed.includes(v)).sort();
+  };
+
+  function tagSheet(key) {
+    const { title, one } = TAGS[key];
+    const chips = el('div', { className: 'chips' });
+    const input = el('input', { placeholder: ' ' });
+    const change = (added, removed) => {
+      if (share(key + 'Tags', { added, removed })) fill();
+    };
+    const fill = () => chips.replaceChildren(...tagList(key).map(v => {
+      const gone = chip(v + '  ✕', false, () => {
+        const { added, removed } = tagEdits(key);
+        change(added.filter(x => x !== v), [...removed, v]);
+      });
+      gone.ariaLabel = 'Remove ' + v;
+      return gone;
+    }));
+    fill();
+    const sheet = el('div', { className: 'sheet' }, el('h2', { textContent: title }),
+      el('p', { className: 'meta', textContent: 'Tap one to remove it. Recipes are kept, and adding it back restores their ' + one + '.' }),
+      chips,
+      field('New ' + one, input),
+      button('Add', () => {
+        const typed = input.value.trim().replace(/\s+/g, ' ');
+        if (!typed) return;
+        const { added, removed } = tagEdits(key);
+        const same = x => x.toLowerCase() === typed.toLowerCase();
+        const name = removed.find(same) || tagList(key).find(same) || typed[0].toUpperCase() + typed.slice(1);
+        input.value = '';
+        change([...new Set([...added, name])], removed.filter(x => x !== name));
+      }, 'tonal'),
+      button('Done', closeSheet, 'text'));
+    main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
+  }
+
   function settings() {
     const connected = !!(setting('repo') && setting('token'));
     const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
@@ -240,6 +290,8 @@ const app = (() => {
       group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
       group('Measurements', unitChoice(settings),
         el('p', { className: 'meta', textContent: 'Changes how recipes and the shopping list read, not what is saved.' })),
+      group('Recipe lists',
+        ...Object.keys(TAGS).map(key => listRow('filter', TAGS[key].title, 'Add or remove', () => tagSheet(key)))),
       group('Sync and family',
         listRow('sync', 'Sync', el('small', { id: 'sync', textContent: syncNote || (connected ? 'Ready' + expiry : 'Not set up') }), syncSheet),
         connected && listRow('invite', 'Invite family', 'Share recipes, plans and the shopping list', inviteSheet),
@@ -509,7 +561,7 @@ const app = (() => {
     const courses = el('div', { className: 'chips scroll' });
     const active = el('div', { className: 'chips' });
     const results = el('div', { className: 'cards' });
-    const tagged = recipes.map(r => [r, Recipe.classify(r)]);
+    const tagged = recipes.map(r => [r, tagsOf(r)]);
     function draw() {
       query = search.value;
       const q = query.toLowerCase();
@@ -663,7 +715,7 @@ const app = (() => {
       }));
     }
     const step = by => { serves = Math.max(1, serves + by); draw(); };
-    const tags = Recipe.classify(r);
+    const tags = tagsOf(r);
     const stat = (label, ...value) => el('div', { className: 'stat' }, el('small', { textContent: label }), el('div', {}, ...value));
     const stats = [
       r.prep && stat('Prep', duration(r.prep)),
@@ -676,7 +728,7 @@ const app = (() => {
     try { if (/^https?:/i.test(r.url)) site = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* no link shown */ }
 
     const panels = {
-      Ingredients: el('div', {}, unitChoice(() => detail(r, serves)), ingredients,
+      Ingredients: el('div', {}, ingredients,
         button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
       Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
         ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
@@ -732,7 +784,7 @@ const app = (() => {
   function edit(r) {
     const old = r || { title: '', servings: '', minutes: 0, ingredients: [], steps: [], url: '' };
     const saved = recipes.find(x => x.id === old.id);
-    const tags = Recipe.classify(old);
+    const tags = tagsOf(old);
     const inputs = {};
     const add = (key, label, value, list, rows) => {
       const input = el(rows ? 'textarea' : 'input', { value: value || '', placeholder: ' ' });
@@ -740,8 +792,14 @@ const app = (() => {
       inputs[key] = input;
       return field(label, input, list);
     };
-    const known = key => [...new Set(recipes.map(x => Recipe.classify(x)[key]).filter(Boolean))];
-    const options = (key, defaults) => [...new Set([...defaults, ...known(key)])].sort();
+    const picked = { type: tags.type, cuisine: tags.cuisine };
+    const tagPicker = key => {
+      const chips = el('div', { className: 'chips' });
+      const draw = () => chips.replaceChildren(...[...new Set([...tagList(key), picked[key]].filter(Boolean))].sort().map(v =>
+        chip(v, picked[key] === v, () => { picked[key] = picked[key] === v ? '' : v; draw(); })));
+      draw();
+      return el('div', {}, el('h3', { textContent: key === 'type' ? 'Type' : 'Cuisine' }), chips);
+    };
     let course = tags.course;
     const coursePicker = el('div', { className: 'chips' });
     const drawCourses = () => coursePicker.replaceChildren(...Recipe.COURSE_NAMES.map(c => chip(c, course === c, () => {
@@ -767,9 +825,9 @@ const app = (() => {
       preview,
       add('title', 'Name', old.title),
       add('description', 'Description', old.description, null, 3),
-      coursePicker,
-      add('type', 'Type', tags.type, options('type', ['Beef', 'Chicken', 'Lamb', 'Pork', 'Seafood', 'Turkey', 'Vegetarian'])),
-      add('cuisine', 'Cuisine', tags.cuisine, options('cuisine', ['Lebanese', 'Italian', 'Indian', 'Chinese', 'Thai', 'Mexican', 'Greek', 'Australian'])),
+      el('div', {}, el('h3', { textContent: 'Course' }), coursePicker),
+      tagPicker('type'),
+      tagPicker('cuisine'),
       add('image', 'Photo link (https)', old.image),
       add('servings', 'Serves', old.servings),
       add('prep', 'Prep minutes', old.prep),
@@ -803,7 +861,7 @@ const app = (() => {
         if (next.image || next.photo) delete next.noPicture;
         else if (old.image || old.photo) next.noPicture = true;
         // Store a tag only when it was changed, so automatic ones can still improve.
-        for (const key of ['type', 'cuisine']) if (text(key) !== tags[key]) next[key] = text(key);
+        for (const key in picked) if (picked[key] !== tags[key]) next[key] = picked[key];
         if (course !== tags.course) next.course = course;
         const twin = !saved && Recipe.duplicate(next, recipes);
         if (twin && !ask('Already saved', 'You already have "' + twin.title + '". Save another copy?', 'Save copy')) return;
