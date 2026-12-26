@@ -301,6 +301,8 @@ const app = (() => {
       group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
       group('Measurements', unitChoice(settings),
         el('p', { className: 'meta', textContent: 'Changes how recipes and the shopping list read, not what is saved.' })),
+      group('Discover',
+        listRow('discover', 'Recipe websites', 'Add or remove', websiteSheet)),
       group('Recipe lists',
         ...Object.keys(TAGS).map(key => listRow('filter', TAGS[key].title, 'Add or remove', () => tagSheet(key)))),
       group('Sync and family',
@@ -434,23 +436,29 @@ const app = (() => {
   const navigation = active => el('nav', {}, ...[['Discover', discover], ['Recipes', home], ['Plan', planner], ['Shop', shopping], ['Freezer', freezer]].map(([name, go]) =>
     el('button', { className: name === active ? 'active' : '', onclick: go }, icon(name.toLowerCase()), el('span', { textContent: name }))));
 
+  // Sites offered from the start. topics holds their own page for a topic; anything else is searched for.
   const BUILT_IN = [
-    { name: 'RecipeTin Eats', home: 'https://www.recipetineats.com/', topics: [['Latest', ''], ['Quick & easy', 'category/quick-and-easy/'],
-      ['Chicken', 'category/chicken-recipes/'], ['Pasta', 'category/pasta-recipes/'], ['Vegetarian', 'category/vegetarian-recipes/'],
-      ['Asian', 'category/asian-recipes/'], ['Soup', 'category/soup-recipes/'], ['One pot', 'category/one-pot-recipes/'], ['Slow cooker', 'category/slow-cooker-recipes/']] },
-    { name: 'Simple Home Edit', home: 'https://simplehomeedit.com/', topics: [['Latest', 'recipes/'], ['Chicken', 'category/chicken/'], ['Pasta', 'category/pasta/']] }
+    { name: 'RecipeTin Eats', home: 'https://www.recipetineats.com/', topics: { 'Quick & easy': 'category/quick-and-easy/',
+      Chicken: 'category/chicken-recipes/', Pasta: 'category/pasta-recipes/', Vegetarian: 'category/vegetarian-recipes/',
+      Asian: 'category/asian-recipes/', Soup: 'category/soup-recipes/', 'One pot': 'category/one-pot-recipes/', 'Slow cooker': 'category/slow-cooker-recipes/' } },
+    { name: 'Simple Home Edit', home: 'https://simplehomeedit.com/', topics: { Latest: 'recipes/', Chicken: 'category/chicken/', Pasta: 'category/pasta/' } }
   ];
+  const TOPICS = ['Latest', 'Quick & easy', 'Chicken', 'Pasta', 'Vegetarian', 'Asian', 'Soup', 'One pot', 'Slow cooker'];
   const hostName = url => new URL(url).hostname.replace(/^www\./, '');
   // Added sites are shared with the other phone.
   const myHomes = () => shared('sources', []).filter(u => /^https:\/\/[\w.-]+\/$/.test(u));
-  const sources = () => [...BUILT_IN, ...myHomes().map(home => ({ name: hostName(home), home, topics: [['Latest', '']], mine: true }))];
+  const hiddenHomes = () => shared('hiddenSources', []);
+  const sources = () => [...BUILT_IN.filter(x => !hiddenHomes().includes(x.home)),
+    ...myHomes().map(home => ({ name: hostName(home), home, topics: {} }))];
   const pages = new Map();
   const adding = new Set();
-  let browsing = '';
+  let topic = 'Latest';
   let searched4 = '';
-  const sourceNow = () => {
-    const all = sources();
-    return all.find(x => x.home === setting('source')) || all[0];
+  const pageOf = site => {
+    if (searched4) return site.home + '?s=' + encodeURIComponent(searched4);
+    const own = site.topics[topic];
+    if (own !== undefined) return site.home + own;
+    return topic === 'Latest' ? site.home : site.home + '?s=' + encodeURIComponent(topic);
   };
 
   const address = url => String(url || '').replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '');
@@ -465,20 +473,36 @@ const app = (() => {
     const items = html ? Recipe.parseCards(html, url) : [];
     log('discover: ' + url + ' → ' + (error || html.length + ' characters, ' + items.length + ' recipes'));
     pages.set(url, { items, failed: !html });
-    if (view === 'discover' && browsing === url) discover(true);
+    if (view === 'discover' && sources().some(x => pageOf(x) === url)) discover(true);
   }
 
   function discover(keepScroll) {
     const at = keepScroll === true ? window.scrollY : 0;
     origin = 'discover';
-    const site = sourceNow();
-    if (!browsing.startsWith(site.home)) { browsing = site.home + site.topics[0][1]; searched4 = ''; }
-    if (!pages.has(browsing)) load(browsing);
-    const page = pages.get(browsing);
-    const open = (url, query) => { browsing = url; searched4 = query || ''; if (pages.get(url)?.failed) pages.delete(url); discover(); };
-    const use = home => { Native.setSetting('source', home); browsing = ''; discover(); };
-    const search = el('input', { type: 'search', placeholder: 'Search ' + site.name, value: searched4, enterKeyHint: 'search' });
-    const go = () => { const q = search.value.trim(); if (q) { search.blur(); open(site.home + '?s=' + encodeURIComponent(q), q); } };
+    const shown = sources().map(site => {
+      const url = pageOf(site);
+      if (!pages.has(url)) load(url);
+      return { site, url, ...pages.get(url) };
+    });
+    // One from each site in turn, so no site fills the top of the list.
+    const found = [];
+    const seen = new Set();
+    for (let i = 0; shown.some(x => i < (x.items?.length || 0)); i++) {
+      for (const { site, items } of shown) {
+        const item = items?.[i];
+        if (item && !seen.has(address(item.url))) { seen.add(address(item.url)); found.push({ ...item, site: site.name }); }
+      }
+    }
+    const loading = shown.some(x => x.loading);
+    const failed = shown.filter(x => x.failed);
+    const retry = () => { for (const x of failed) pages.delete(x.url); };
+    const open = (name, query) => {
+      topic = name; searched4 = query || '';
+      for (const x of sources()) if (pages.get(pageOf(x))?.failed) pages.delete(pageOf(x));
+      discover();
+    };
+    const search = el('input', { type: 'search', placeholder: 'Search all websites', value: searched4, enterKeyHint: 'search' });
+    const go = () => { const q = search.value.trim(); if (q) { search.blur(); open('', q); } else if (searched4) open('Latest'); };
     search.onkeydown = e => { if (e.key === 'Enter') go(); };
 
     const card = item => {
@@ -494,7 +518,8 @@ const app = (() => {
         // Opens the recipe on the website, to read before adding.
         el('a', { href: item.url },
           el('div', { className: 'thumb' }, el('span', { textContent: '🍽️' }), item.image && picture(item.image)),
-          el('div', { className: 'title', textContent: item.title })),
+          el('div', { className: 'title', textContent: item.title }),
+          el('div', { className: 'meta', textContent: item.site })),
         add);
     };
 
@@ -503,27 +528,39 @@ const app = (() => {
       tokenWarning(),
       !recipes.length && !setting('repo') && button('Join your family with an invite', joinSheet, 'text'),
       ...usedCards(),
-      el('div', { className: 'chips scroll sources' }, ...sources().map(x => chip(x.name, x.home === site.home, () => use(x.home))),
-        chip('+ Add site', false, sourceSheet)),
       el('div', { className: 'search' }, search, iconButton('search', 'Search', go)),
-      el('div', { className: 'chips scroll' }, ...site.topics.map(([name, path]) => chip(name, browsing === site.home + path, () => open(site.home + path)))),
-      page.loading && el('div', { className: 'progress' }),
-      page.failed && el('p', { className: 'meta empty', textContent: "Couldn't load " + site.name + ". Check you're online." }),
-      page.failed && button('Try again', () => { pages.delete(browsing); discover(); }, 'tonal'),
-      page.items && !page.failed && !page.items.length && el('p', { className: 'meta empty', textContent: searched4 ? 'Nothing found. Try another word.' : "Couldn't find recipes on this page." }),
-      page.items?.length && el('div', { className: 'cards' }, ...page.items.map(card)),
-      el('p', { className: 'meta' }, 'Recipes from ', el('a', { href: browsing, textContent: site.name })),
-      site.mine && button('Remove this site', () => { if (share('sources', myHomes().filter(u => u !== site.home))) use(''); }, 'text'),
+      el('div', { className: 'chips scroll' }, ...TOPICS.map(name => chip(name, !searched4 && topic === name, () => open(name)))),
+      loading && el('div', { className: 'progress' }),
+      !shown.length && el('p', { className: 'meta empty', textContent: 'No websites yet.' }),
+      !shown.length && button('Add websites', () => { settings(); websiteSheet(); }, 'tonal'),
+      failed.length && el('p', { className: 'meta empty', textContent: "Couldn't load " + failed.map(x => x.site.name).join(', ') + ". Check you're online." }),
+      failed.length && button('Try again', () => { retry(); discover(); }, 'tonal'),
+      shown.length && !loading && !failed.length && !found.length && el('p', { className: 'meta empty', textContent: searched4 ? 'Nothing found. Try another word.' : 'No recipes found.' }),
+      found.length && el('div', { className: 'cards' }, ...found.map(card)),
       navigation('Discover'));
     window.scrollTo(0, at);
   }
 
-  function sourceSheet() {
+  function websiteSheet() {
+    const chips = el('div', { className: 'chips' });
     const link = el('input', { type: 'url', placeholder: ' ', autocapitalize: 'off' });
-    sheetOf('Add a recipe site',
-      field('Website address', link),
+    const fill = () => chips.replaceChildren(...sources().map(site => {
+      const gone = chip(site.name + '  ✕', false, () => {
+        const done = BUILT_IN.some(x => x.home === site.home)
+          ? share('hiddenSources', [...hiddenHomes(), site.home])
+          : share('sources', myHomes().filter(u => u !== site.home));
+        if (done) fill();
+      });
+      gone.ariaLabel = 'Remove ' + site.name;
+      return gone;
+    }));
+    fill();
+    sheetOf('Recipe websites',
+      el('p', { className: 'meta', textContent: 'Discover shows recipes from all of these. Tap one to remove it.' }),
+      chips,
+      field('New website address', link),
       el('p', { className: 'meta', textContent: 'Most recipe blogs work. Some sites lay out their pages in ways Pantry can’t read.' }),
-      button('Add site', () => {
+      button('Add website', () => {
         let home = '';
         try {
           const typed = link.value.trim();
@@ -531,13 +568,13 @@ const app = (() => {
           if (url.hostname.includes('.')) home = 'https://' + url.hostname + '/';
         } catch { /* said below */ }
         if (!home) return say('Check the address', 'Enter a website such as recipetineats.com.');
-        const known = sources().find(x => hostName(x.home) === hostName(home));
-        if (!known && !share('sources', [...myHomes(), home])) return;
-        closeSheet();
-        Native.setSetting('source', known ? known.home : home);
-        browsing = '';
-        discover();
-      }));
+        const usual = BUILT_IN.find(x => hostName(x.home) === hostName(home));
+        const done = usual ? share('hiddenSources', hiddenHomes().filter(u => u !== usual.home))
+          : sources().some(x => hostName(x.home) === hostName(home)) || share('sources', [...myHomes(), home]);
+        if (!done) return;
+        link.value = '';
+        fill();
+      }, 'tonal'));
   }
 
   // One tap on Add saves the recipe without leaving the list.
