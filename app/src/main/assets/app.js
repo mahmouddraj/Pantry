@@ -976,6 +976,14 @@ const app = (() => {
       timeField('prep', 'Prep time', old.prep),
       timeField('cook', 'Cook time', old.cook),
       add('ingredients', 'Ingredients (one per line)', old.ingredients.join('\n'), null, 8),
+      // For a scan or paste that put the method in with the ingredients.
+      button('Move to method from the cursor down', () => {
+        const from = inputs.ingredients.value.lastIndexOf('\n', inputs.ingredients.selectionStart - 1) + 1;
+        const moved = inputs.ingredients.value.slice(from).trim();
+        if (!from || !moved) return say('Choose where the method starts', 'Tap the first line of the method in the ingredients box, then tap this again.');
+        inputs.ingredients.value = inputs.ingredients.value.slice(0, from).trim();
+        inputs.steps.value = [moved, inputs.steps.value.trim()].filter(Boolean).join('\n');
+      }, 'text'),
       add('steps', 'Method (one step per line)', old.steps.join('\n'), null, 8)
     ];
     const text = key => inputs[key].value.trim();
@@ -1686,7 +1694,7 @@ const app = (() => {
         if (error !== 'cancelled') say("Couldn't read the photo", error || 'No text found. Try a sharper, well-lit photo.');
         return;
       }
-      const recipe = Recipe.parseText(text, '', '') || Recipe.parseCaption(text, '');
+      const recipe = Recipe.parseCaption(text, '');
       if (recipe) {
         edit(recipe);
         say('Check before saving', 'Scanned text can have mistakes.');

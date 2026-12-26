@@ -234,18 +234,58 @@
     };
   }
 
+  // How a method line usually starts, for text with no "Method" heading.
+  const COOKING = /^(?:(?:step\s*)?\d{1,2}\s*[.):]?\s+)?(?:pre-?heat|heat|add|mix|combine|place|put|cook|bake|stir|whisk|fry|saut[eé]|chop|toss|coat|marinate|simmer|boil|bring|drain|line|grease|melt|beat|fold|roll|cover|return|reduce|drizzle|sprinkle|arrange|brush|spread|blend|divide|allow|pour|serve|remove|transfer|season|cut|slice|rinse|wash|peel|dice|soak|knead|prepare|grill|roast|steam|chill|rub|pat|layer|top|fill|wrap|mash|scatter|toast|sear|brown|meanwhile|once|when|then|using|to make|in an?|in the|on an?|on the)\b/i;
+  const cooking = l => COOKING.test(l) && (l.split(' ').length >= 5 || /[.!]$/.test(l));
+  const LONE_NUMBER = /^(?:step\s*)?\d{1,2}[.)]?$/i;
+
+  // Photos break sentences wherever the page wraps, so put each step back together.
+  function rejoin(lines) {
+    const wrapped = lines.some((l, i) => i && !/[.!?:]$/.test(lines[i - 1]) && /^[a-z(]/.test(l));
+    const numbered = lines.some(l => LONE_NUMBER.test(l) || /^\d{1,2}\s*[.)]\s/.test(l));
+    if (!wrapped) return lines.filter(l => !LONE_NUMBER.test(l));
+    const steps = [];
+    let fresh = true;
+    for (const line of lines) {
+      if (LONE_NUMBER.test(line)) { fresh = true; continue; }
+      const last = steps[steps.length - 1] || '';
+      const starts = fresh || /^\d{1,2}\s*[.)]\s/.test(line) || /:$/.test(last) || /:$/.test(line)
+        || (!numbered && /[.!?]$/.test(last) && /^[A-Z]/.test(line));
+      if (starts) steps.push(line);
+      else steps[steps.length - 1] += ' ' + line;
+      fresh = false;
+    }
+    return steps;
+  }
+
   // Looser reading for pasted or scanned text, which may lack headings.
   function parseCaption(caption, url) {
+    const found = readCaption(caption, url);
+    if (!found) return null;
+    let { ingredients, steps } = found;
+    // Cooking instructions that landed among the ingredients belong to the method.
+    let from = ingredients.findIndex((l, i) => i >= 2 && cooking(l));
+    if (from >= 0) {
+      if (LONE_NUMBER.test(ingredients[from - 1])) from -= 1;
+      steps = [...ingredients.slice(from), ...steps];
+      ingredients = ingredients.slice(0, from);
+    }
+    const numbered = l => l.replace(/^(step\s*)?\d+\s*[.):]\s+/i, '');
+    return { ...found, ingredients, steps: rejoin(steps).map(numbered) };
+  }
+
+  function readCaption(caption, url) {
     const lines = String(caption || '').split(/\r\n?|\n|\u2028|\u2029|<br\s*\/?>/i)
       .map(s => s.replace(/(?:#[\p{L}\p{N}_]+\s*)+$/u, '').replace(/\s+/g, ' ').trim().replace(/^(?:[•▢*-]\s*)+/, ''))
       .filter(Boolean);
     if (!lines.length) return null;
     const amount = l => /^(\d|[¼½¾⅓⅔⅛]|a (pinch|handful)\b)/i.test(l) && !/^\d+\s*[.)]\s/.test(l);
     const heading = amount(lines[0]) || /:$/.test(lines[0]);
+    // A long name is often printed over two lines.
+    if (!heading && lines.length > 2 && /\s(with|and|&|in|of|on)$/i.test(lines[0]) && !amount(lines[1])) lines.splice(0, 2, lines[0] + ' ' + lines[1]);
     const title = heading ? '' : lines[0].length > 80 ? lines[0].slice(0, 77) + '…' : lines[0];
-    const numbered = l => l.replace(/^(step\s*)?\d+\s*[.):]\s+/i, '');
     const full = parseText(lines.join('\n'), title, url);
-    if (full) return { ...full, steps: full.steps.map(numbered) };
+    if (full) return full;
     const isHeading = l => l.length < 40 && /^\W*(method|instructions|directions|steps|how to)\b/i.test(l);
     const isStep = l => /^(step\s*)?\d+\s*[.):](?!\d)/i.test(l);
     let start = lines.findIndex(l => l.length < 40 && /\bingredients?\b/i.test(l)) + 1;
@@ -260,7 +300,7 @@
     if (end <= start) return null;
     return {
       title, servings: '', minutes: 0, ingredients: lines.slice(start, end),
-      steps: lines.slice(end).filter(l => !isHeading(l)).map(numbered), url: url || ''
+      steps: lines.slice(end).filter(l => !isHeading(l)), url: url || ''
     };
   }
 

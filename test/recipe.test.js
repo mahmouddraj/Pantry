@@ -202,3 +202,16 @@ test('writes short forms out for reading aloud', () => {
   assert.equal(require('../app/src/main/assets/recipe.js').spoken('Bake 25-30 minutes at 180°C'), 'Bake 25 to 30 minutes at 180 degrees');
   assert.equal(require('../app/src/main/assets/recipe.js').spoken('200g flour, 250 ml milk'), '200 grams flour, 250 millilitres milk');
 });
+
+test('finds the method in a scan with no Method heading', () => {
+  const r = parseCaption('Sticky Chilli Chicken with\nSesame Rice\nIngredients\n600g chicken thighs\n2 tbsp honey\nSalt and pepper\nHeat the oil in a large pan over\nmedium heat and add the chicken.\nStir in the honey and cook for\n5 minutes.');
+  assert.strictEqual(r.title, 'Sticky Chilli Chicken with Sesame Rice');
+  assert.deepStrictEqual(r.ingredients, ['600g chicken thighs', '2 tbsp honey', 'Salt and pepper']);
+  assert.deepStrictEqual(r.steps, ['Heat the oil in a large pan over medium heat and add the chicken.', 'Stir in the honey and cook for 5 minutes.']);
+});
+
+test('keeps numbered steps from a scan together', () => {
+  const r = parseCaption('Dal\n1 cup lentils\n2 cups water\n1 tsp salt\n1\nRinse the lentils well. Drain\nthem completely.\n2\nSimmer until soft and serve.');
+  assert.deepStrictEqual(r.ingredients, ['1 cup lentils', '2 cups water', '1 tsp salt']);
+  assert.deepStrictEqual(r.steps, ['Rinse the lentils well. Drain them completely.', 'Simmer until soft and serve.']);
+});
