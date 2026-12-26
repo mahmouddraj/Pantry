@@ -218,10 +218,11 @@ const app = (() => {
   const group = (title, ...rows) => el('section', { className: 'panel group' }, el('h3', { textContent: title }), ...rows.filter(Boolean));
 
   const backToTab = () => ({ discover, plan: planner, shop: shopping, freezer }[origin] || home)();
-  // Metric unless US was chosen.
-  const units = () => (setting('units') === 'us' ? 'us' : 'metric');
-  const measured = text => (units() === 'us' ? Recipe.toUS(text) : Recipe.toMetric(text));
-  const unitChoice = redo => el('div', { className: 'segments' }, ...[['Metric', 'metric'], ['US', 'us']].map(([label, value]) =>
+  // Default shows a recipe as it was written.
+  const units = () => (['us', 'metric'].includes(setting('units')) ? setting('units') : '');
+  const measured = text => (units() === 'us' ? Recipe.toUS(text) : units() === 'metric' ? Recipe.toMetric(text) : text);
+  const UNITS = [['Default', ''], ['Standard (US)', 'us'], ['Metric', 'metric']];
+  const unitChoice = redo => el('div', { className: 'segments' }, ...UNITS.map(([label, value]) =>
     el('button', { textContent: label, className: units() === value ? 'selected' : '', ariaPressed: String(units() === value),
       onclick: () => { const at = window.scrollY; Native.setSetting('units', value); redo(); window.scrollTo(0, at); } })));
 
@@ -273,15 +274,6 @@ const app = (() => {
       }, 'tonal'),
       button('Done', closeSheet, 'text'));
     main.append(el('div', { className: 'scrim', onclick: e => { if (e.target.className === 'scrim') closeSheet(); } }, sheet));
-  }
-
-  // A small version of the measurements setting for the recipe page.
-  function unitPicker(redo) {
-    const select = el('select', { className: 'units', ariaLabel: 'Measurements' },
-      ...[['Metric', 'metric'], ['US', 'us']].map(([label, value]) => el('option', { textContent: label, value })));
-    select.value = units();
-    select.onchange = () => { const at = window.scrollY; Native.setSetting('units', select.value); redo(); window.scrollTo(0, at); };
-    return select;
   }
 
   const SIZES = [['Small', 'small'], ['Medium', 'medium'], ['Large', 'large'], ['Extra large', 'xlarge']];
@@ -765,12 +757,17 @@ const app = (() => {
   function detail(r, wanted) {
     const ticked = new Set();
     const base = parseInt(r.servings, 10) || 0;
-    let serves = (base && wanted) || base;
+    // How many times the written quantities.
+    let factor = base && wanted ? wanted / base : 1;
     const ingredients = el('ul', { className: 'ingredients' });
     const size = el('span', { textContent: r.servings });
+    const steps = [];
+    const number = n => String(Math.round(n * 10) / 10);
+    const scaleButton = el('button', { className: 'link scale', onclick: () => scaleSheet() });
     function draw() {
-      const factor = base ? serves / base : 1;
-      size.textContent = factor === 1 ? r.servings : String(serves);
+      size.textContent = factor === 1 ? r.servings : number(base * factor);
+      scaleButton.replaceChildren(icon('filter'), 'Scale & convert' + (factor === 1 ? '' : ' · ' + number(factor) + '×'));
+      steps.forEach((p, i) => { p.textContent = measured(r.steps[i]); });
       ingredients.replaceChildren(...r.ingredients.map((line, i) => {
         const [amount, rest] = Recipe.scale(measured(line), factor);
         const box = el('input', { type: 'checkbox', checked: ticked.has(i),
@@ -778,15 +775,30 @@ const app = (() => {
         return el('li', {}, el('label', {}, box, el('span', {}, el('b', { textContent: amount }), rest)));
       }));
     }
-    const step = by => { serves = Math.max(1, serves + by); draw(); };
+    function scaleSheet() {
+      const body = el('div');
+      const change = next => { factor = next; draw(); fill(); };
+      const fill = () => body.replaceChildren(...[
+        el('div', { className: 'segments' }, ...[['½', 0.5], ['1', 1], ['1½', 1.5], ['2', 2], ['3', 3], ['4', 4]].map(([label, value]) =>
+          el('button', { textContent: label, className: factor === value ? 'selected' : '', ariaPressed: String(factor === value),
+            ariaLabel: value + ' times', onclick: () => change(value) }))),
+        base && el('div', { className: 'made' }, el('span', { textContent: 'Serves' }),
+          button('−', () => change(Math.max(1, Math.ceil(base * factor) - 1) / base), 'step'),
+          el('b', { textContent: number(base * factor) }),
+          button('+', () => change((Math.floor(base * factor) + 1) / base), 'step')),
+        el('h3', { textContent: 'Units' }),
+        unitChoice(() => { draw(); fill(); })
+      ].filter(Boolean));
+      fill();
+      sheetOf('Scale ingredients', body, button('Done', closeSheet, 'text'));
+    }
     const tags = tagsOf(r);
     const stat = (label, ...value) => el('div', { className: 'stat' }, el('small', { textContent: label }), el('div', {}, ...value));
     const stats = [
       r.prep && stat('Prep', duration(r.prep)),
       r.cook && stat('Cook', duration(r.cook)),
       !r.prep && !r.cook && r.minutes && stat('Time', duration(r.minutes)),
-      r.servings && stat('Serves',
-        base && button('−', () => step(-1), 'step'), size, base && button('+', () => step(1), 'step'))
+      r.servings && stat('Serves', size)
     ].filter(Boolean);
     let site = '';
     try { if (/^https?:/i.test(r.url)) site = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* no link shown */ }
@@ -796,7 +808,7 @@ const app = (() => {
         button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
       Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
         ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
-          el('b', { textContent: i + 1 }), el('div', {}, el('p', { textContent: measured(s) }), ...timerButtons(s))))),
+          el('b', { textContent: i + 1 }), el('div', {}, (steps[i] = el('p')), ...timerButtons(s))))),
       Notes: el('div', {}, lastMade(r), comments(r),
         r.nutrition?.length && el('section', { className: 'panel' }, el('h3', { textContent: 'Nutrition per serving' }),
           el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => [el('dt', { textContent: label }), el('dd', { textContent: amount })]))),
@@ -828,8 +840,8 @@ const app = (() => {
       r.description && el('p', { className: 'description', textContent: r.description, onclick: e => e.currentTarget.classList.toggle('open') }),
       button('Add to meal plan', () => daySheet(current(r)), 'tonal'),
       tabs,
-      el('div', { className: 'tools' }, sizePicker(size => { for (const panel of Object.values(panels)) panel.className = 'reading ' + size; }),
-        unitPicker(() => detail(r, serves))),
+      el('div', { className: 'tools' }, scaleButton,
+        sizePicker(size => { for (const panel of Object.values(panels)) panel.className = 'reading ' + size; })),
       ...Object.values(panels));
     for (const panel of Object.values(panels)) panel.className = 'reading ' + textSize();
     open('Ingredients');
