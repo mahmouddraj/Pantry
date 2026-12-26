@@ -377,7 +377,33 @@
       .filter(c => c.title).slice(0, 40);
   }
 
-  const api = { parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  // US and imperial measures in metric, for reading. The saved recipe isn't changed.
+  // Spoons stay as they are, and so does anything that already gives a metric amount.
+  const AMOUNT = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:\\.\\d+)?\\s*[¼½¾⅓⅔⅛]?|[¼½¾⅓⅔⅛])';
+  const IMPERIAL = new RegExp('(' + AMOUNT + ')(?:(\\s*(?:-|–|to)\\s*)(' + AMOUNT + '))?[\\s-]*' +
+    '(fl\\.?\\s?oz|fluid ounces?|cups?|ounces?|oz|pounds?|lbs?|pints?|quarts?|gallons?|sticks?(?=\\s+(?:of\\s+)?(?:unsalted\\s+|salted\\s+)?butter)|inch(?:es)?)(?![a-z])\\.?', 'gi');
+  const measure = unit => /^fl/i.test(unit) ? [30, 'ml'] : /^cup/i.test(unit) ? [240, 'ml'] : /^(oz|ounce)/i.test(unit) ? [28.35, 'g']
+    : /^(lb|pound)/i.test(unit) ? [453.6, 'g'] : /^pint/i.test(unit) ? [475, 'ml'] : /^quart/i.test(unit) ? [950, 'ml']
+    : /^gallon/i.test(unit) ? [3800, 'ml'] : /^stick/i.test(unit) ? [113, 'g'] : [2.54, 'cm'];
+
+  function toMetric(text) {
+    let out = String(text);
+    if (!/\d\s?°?\s?C\b|celsius/i.test(out)) {
+      out = out.replace(/\b([2-5]\d\d)\s?(?:°\s?F|º\s?F|F|degrees?\s?F(?:ahrenheit)?)(?![a-z])/g,
+        (all, f) => Math.round((f - 32) * 5 / 9 / 5) * 5 + '°C');
+    }
+    if (/\d\s?(?:g|kg|ml|l|cm|grams?|litres?|millilitres?)(?![a-z])/i.test(out)) return out;
+    return out.replace(/(\d)-(\d\/\d)/g, '$1 $2').replace(IMPERIAL, (all, low, dash, high, unit) => {
+      const [size, to] = measure(unit);
+      const top = value(high || low) * size;
+      const big = to !== 'cm' && top >= 1000;
+      const round = n => to === 'cm' ? Math.round(n) : big ? Math.round(n / 10) / 100
+        : n < 20 ? Math.round(n) : n < 250 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10;
+      return (high ? round(value(low) * size) + dash : '') + round(top) + ' ' + (big ? (to === 'g' ? 'kg' : 'l') : to);
+    });
+  }
+
+  const api = { toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

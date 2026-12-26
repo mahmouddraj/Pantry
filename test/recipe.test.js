@@ -175,3 +175,14 @@ test('recipe cards with the name inside the picture link are read', () => {
     { url: site + 'recipe/beef-burgers/', title: 'Beef Burgers', image: site + 'a.webp' },
     { url: site + 'recipe/soup/', title: 'Lentil Soup', image: site + 'b.webp' }]);
 });
+
+test('US and imperial measures read as metric', () => {
+  const { toMetric } = require('../app/src/main/assets/recipe.js');
+  for (const [from, to] of [
+    ['2 cups flour', '480 ml flour'], ['1 1/2 cups milk', '360 ml milk'], ['1-1/2 cups milk', '360 ml milk'], ['½ cup sugar', '120 ml sugar'],
+    ['8 oz cream cheese', '225 g cream cheese'], ['2 lbs beef', '910 g beef'], ['3 lb lamb shoulder', '1.36 kg lamb shoulder'],
+    ['4-6 ounces feta', '115-170 g feta'], ['8 fl oz stock', '240 ml stock'], ['1 stick butter', '115 g butter'], ['a 9-inch tin', 'a 23 cm tin'],
+    ['Heat oven to 350°F.', 'Heat oven to 175°C.'], ['Preheat oven to 180C/350F.', 'Preheat oven to 180C/350F.'],
+    ['1 lb (500g) mince', '1 lb (500g) mince'], ['2 tbsp oil', '2 tbsp oil'], ['1 dozen eggs', '1 dozen eggs'], ['2 cinnamon sticks', '2 cinnamon sticks']
+  ]) assert.strictEqual(toMetric(from), to, from);
+});

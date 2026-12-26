@@ -100,6 +100,11 @@ const app = (() => {
   }
   const iconButton = (name, label, onclick, className) =>
     el('button', { onclick, className: className || 'icon', ariaLabel: label }, icon(name));
+  const tabBar = title => {
+    const header = appBar(title);
+    header.append(iconButton('more', 'Settings', settings));
+    return header;
+  };
   const appBar = (title, back) => el('header', {}, back && iconButton('back', 'Back', back), el('h1', { textContent: title }));
 
   function show(name, ...nodes) {
@@ -211,6 +216,13 @@ const app = (() => {
     el('span', {}, el('b', { textContent: title }), note && (typeof note === 'string' ? el('small', { textContent: note }) : note)));
   const group = (title, ...rows) => el('section', { className: 'panel group' }, el('h3', { textContent: title }), ...rows.filter(Boolean));
 
+  const backToTab = () => ({ discover, plan: planner, shop: shopping, freezer }[origin] || home)();
+  const metric = () => setting('units') === 'metric';
+  const measured = text => (metric() ? Recipe.toMetric(text) : text);
+  const unitChoice = redo => el('div', { className: 'segments' }, ...[['As written', ''], ['Metric', 'metric']].map(([label, value]) =>
+    el('button', { textContent: label, className: setting('units') === value ? 'selected' : '', ariaPressed: String(setting('units') === value),
+      onclick: () => { const at = window.scrollY; Native.setSetting('units', value); redo(); window.scrollTo(0, at); } })));
+
   function settings() {
     const connected = !!(setting('repo') && setting('token'));
     const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
@@ -224,8 +236,10 @@ const app = (() => {
           settings();
           window.scrollTo(0, at);
         } })));
-    show('settings', appBar('Settings', home),
+    show('settings', appBar('Settings', backToTab),
       group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
+      group('Measurements', unitChoice(settings),
+        el('p', { className: 'meta', textContent: 'Metric converts cups, ounces, pounds, inches and °F. Spoons stay as they are.' })),
       group('Sync and family',
         listRow('sync', 'Sync', el('small', { id: 'sync', textContent: syncNote || (connected ? 'Ready' + expiry : 'Not set up') }), syncSheet),
         connected && listRow('invite', 'Invite family', 'Share recipes, plans and the shopping list', inviteSheet),
@@ -420,8 +434,7 @@ const app = (() => {
         add);
     };
 
-    const header = appBar('Discover');
-    header.append(iconButton('more', 'Settings', settings));
+    const header = tabBar('Discover');
     show('discover', header,
       tokenWarning(),
       !recipes.length && !setting('repo') && button('Join your family with an invite', joinSheet, 'text'),
@@ -522,8 +535,7 @@ const app = (() => {
       if (!found.length) results.append(el('p', { className: 'meta empty', textContent: recipes.length ? 'No recipes match.' : 'No recipes yet. Tap Add recipe to start.' }));
     }
     search.oninput = draw;
-    const header = appBar('Pantry');
-    header.append(iconButton('more', 'Settings', settings));
+    const header = tabBar('Pantry');
     show('list', header,
       broken && el('p', { textContent: "Your saved recipes couldn't be read. Saving is off so they aren't overwritten." }),
       tokenWarning(),
@@ -643,7 +655,7 @@ const app = (() => {
       const factor = base ? serves / base : 1;
       size.textContent = factor === 1 ? r.servings : String(serves);
       ingredients.replaceChildren(...r.ingredients.map((line, i) => {
-        const [amount, rest] = Recipe.scale(line, factor);
+        const [amount, rest] = Recipe.scale(measured(line), factor);
         const box = el('input', { type: 'checkbox', checked: ticked.has(i),
           onchange: () => (box.checked ? ticked.add(i) : ticked.delete(i)) });
         return el('li', {}, el('label', {}, box, el('span', {}, el('b', { textContent: amount }), rest)));
@@ -663,11 +675,11 @@ const app = (() => {
     try { if (/^https?:/i.test(r.url)) site = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* no link shown */ }
 
     const panels = {
-      Ingredients: el('div', {}, ingredients,
+      Ingredients: el('div', {}, unitChoice(() => detail(r, serves)), ingredients,
         button('Copy ingredients', () => Native.copy([...ingredients.querySelectorAll('li')].map(li => li.textContent).join('\n')), 'text')),
       Method: el('div', {}, el('div', { className: 'heading' }, el('span', { className: 'meta', textContent: 'Tap a step when done' }), cookMode()),
         ...r.steps.map((s, i) => el('section', { className: 'step-card', onclick: e => e.currentTarget.classList.toggle('done') },
-          el('b', { textContent: i + 1 }), el('div', {}, el('p', { textContent: s }), ...timerButtons(s))))),
+          el('b', { textContent: i + 1 }), el('div', {}, el('p', { textContent: measured(s) }), ...timerButtons(s))))),
       Notes: el('div', {}, lastMade(r), comments(r),
         r.nutrition?.length && el('section', { className: 'panel' }, el('h3', { textContent: 'Nutrition per serving' }),
           el('dl', {}, ...r.nutrition.flatMap(([label, amount]) => [el('dt', { textContent: label }), el('dd', { textContent: amount })]))),
@@ -1081,8 +1093,8 @@ const app = (() => {
     const known = eventsFor === from ? events : [];
     const move = by => () => { weekOf = Plan.addDays(days[0], by); planner(); };
     const short = { day: 'numeric', month: 'short' };
-    const header = appBar('Meal plan');
-    header.append(iconButton('settings', 'Plan settings', planSettings));
+    const header = tabBar('Meal plan');
+    header.lastChild.before(iconButton('settings', 'Plan settings', planSettings));
     // Days gone by stay folded away, so today is at the top.
     const earlier = days.includes(today) && !showEarlier ? days.filter(d => d < today).length : 0;
     show('plan', header,
@@ -1125,7 +1137,8 @@ const app = (() => {
     const days = Plan.week(weekOf);
     const short = { day: 'numeric', month: 'short' };
     const move = by => () => { weekOf = Plan.addDays(days[0], by); shopping(); };
-    const list = Shopping.build(meals().filter(m => m.date >= days[0] && m.date <= days[6]), recipes);
+    const list = Shopping.build(meals().filter(m => m.date >= days[0] && m.date <= days[6]),
+      recipes.map(r => ({ ...r, ingredients: r.ingredients.map(measured) })));
     const have = list.filter(i => staples().includes(i.key));
     const need = list.filter(i => !staples().includes(i.key));
     const extras = plan.filter(m => m.of === 'item').sort((a, b) => a.id.localeCompare(b.id));
@@ -1180,7 +1193,7 @@ const app = (() => {
     const text = () => [...extras.filter(e => !e.done).map(e => e.title),
       ...need.filter(i => !ticked(i)).map(i => [i.amount, i.name].filter(Boolean).join(' '))].join('\n');
 
-    show('shop', appBar('Shopping list'),
+    show('shop', tabBar('Shopping list'),
       el('div', { className: 'week' },
         iconButton('back', 'Previous week', move(-7)),
         el('button', { className: 'link', textContent: dayName(days[0], short) + ' – ' + dayName(days[6], short),
@@ -1256,7 +1269,7 @@ const app = (() => {
     }
     search.oninput = draw;
     const pick = (id, name) => chip(name, freezerShown === id, () => { freezerShown = id; freezer(true); });
-    show('freezer', appBar('Freezer'),
+    show('freezer', tabBar('Freezer'),
       el('div', { className: 'search' }, search),
       el('div', { className: 'chips scroll' }, pick('', 'All'), ...all.map(f => pick(f.id, f.title)),
         chip('Manage freezers', false, manageFreezers)),
@@ -1529,6 +1542,7 @@ const app = (() => {
       if (view === 'discover') return false;
       if (view === 'detail') leave();
       else if (['list', 'plan', 'shop', 'freezer'].includes(view)) discover();
+      else if (view === 'settings') backToTab();
       else home();
       return true;
     }
