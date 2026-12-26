@@ -321,7 +321,6 @@ const app = (() => {
         connected && listRow('invite', 'Invite family', 'Share recipes, plans and the shopping list', inviteSheet),
         listRow('join', 'Join with an invite', 'Use a code a family member sent you', joinSheet)),
       group('Your data',
-        listRow('restore', 'Import from Recipe Keeper', 'Choose the .zip you exported', () => Native.importKeeper?.()),
         listRow('backup', 'Back up recipes', 'Save a copy to a file (photos not included)', () => Native.exportBackup(JSON.stringify([...recipes, ...plan]))),
         listRow('restore', 'Restore from backup', '', () => Native.importBackup())),
       group('App',
@@ -333,8 +332,8 @@ const app = (() => {
       group('Help',
         listRow('share', 'Share logs', 'Includes imported links and errors, not your token', () => Native.shareLog()),
         listRow('clear', 'Clear logs', '', () => { Native.clearLog(); say('Logs cleared'); }),
-        listRow('add', 'Load sample data', 'Made-up entries that sync like real ones', loadSample),
-        listRow('clear', 'Remove sample data', '', removeSample)));
+        // Only for a phone that still has some from before.
+        [...recipes, ...plan].some(isSample) && listRow('clear', 'Remove sample data', '', removeSample)));
   }
 
   function syncSheet() {
@@ -395,22 +394,18 @@ const app = (() => {
     say("You're in", 'Recipes will appear in a moment.');
   }
 
-  function loadSample() {
-    if ([...recipes, ...plan].some(Sample.isSample)) return say('Already loaded', 'The sample data is already in your app.');
-    const sample = Sample.make(Plan.key(new Date()), Plan.addDays);
-    // Keeps the freezers you already have alongside the sample one.
-    if (persist([...recipes, ...sample.recipes]) && savePlan(sample.records.reduce(put, freezers().reduce(put, plan)))) {
-      weekOf = Plan.key(new Date());
-      planner();
-    }
-  }
+  // Sample entries made by earlier versions. Every id starts with "sample-".
+  const isSample = r => [r.id, r.recipeId, r.leftoverOf, r.freezerId].some(v => String(v || '').startsWith('sample-'));
 
   function removeSample() {
     if (!ask('Remove sample data?', 'Only the made-up entries are removed. Your own stay.', 'Remove')) return;
-    const rest = plan.filter(m => !Sample.isSample(m))
+    const rest = plan.filter(m => !isSample(m))
       // Anything of yours in the sample freezer moves to another.
       .map(m => (m.of === 'frozen' && m.freezer === 'sample-freezer' ? { ...m, freezer: 'freezer-main' } : m));
-    if (persist(recipes.filter(r => !Sample.isSample(r))) && savePlan(rest)) say('Sample data removed');
+    if (persist(recipes.filter(r => !isSample(r))) && savePlan(rest)) {
+      settings();
+      say('Sample data removed');
+    }
   }
 
   const PLURALS = { Breakfast: 'Breakfast', Main: 'Mains', Side: 'Sides', Dessert: 'Desserts', Snack: 'Snacks' };
@@ -1607,25 +1602,6 @@ const app = (() => {
     },
     duration(key, minutes) { onDuration?.(key, Number(minutes) || 0); },
     voiceFailed() { say("Can't read aloud", 'Check that text-to-speech is turned on in your phone settings.'); },
-    imported(html, photos, error) {
-      if (error) return say("Couldn't import", error);
-      let found = [];
-      try { found = Recipe.parseKeeper(html, JSON.parse(photos)); } catch (e) { log('import: ' + e.message); }
-      if (!found.length) return say("Couldn't import", 'No recipes found. Choose the .zip exported from Recipe Keeper.');
-      // What is already here stays as it is, so importing twice is safe.
-      const fresh = found.filter(r => !recipes.some(x => x.id === r.id) && !Recipe.duplicate(r, recipes));
-      const skipped = found.length - fresh.length;
-      const already = skipped ? ' ' + skipped + ' already in Pantry will be skipped.' : '';
-      log('import: ' + found.length + ' in file, ' + fresh.length + ' new');
-      if (!fresh.length) return say('Nothing new to import', 'All ' + found.length + ' recipes are already in Pantry.');
-      if (!ask('Import ' + fresh.length + ' recipes?', 'They will be added to your recipes.' + already, 'Import')) return;
-      const now = new Date().toISOString();
-      const added = fresh.map(({ notes, ...r }) => (notes ? { ...r, comments: [{ date: now, text: notes }] } : r));
-      if (persist([...recipes, ...added])) {
-        home();
-        say('Recipes imported', added.length + ' added.' + already);
-      }
-    },
     barcode(code, error) {
       if (error) return say('Something went wrong', error);
       const known = plan.find(m => m.id === 'barcode-' + code)?.value;

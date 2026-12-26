@@ -89,7 +89,6 @@ public class MainActivity extends Activity {
     private static final int CALENDAR = 7;
     private static final int NOTIFY = 8;
     private static final int ITEM_CAMERA = 9;
-    private static final int KEEPER = 10;
     private ColesShop coles;
     private static final int PHOTO_SIZE = 1280;
     private static final String PHOTO_NAME = "[a-f0-9-]{36}\\.jpg";
@@ -717,35 +716,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // A Recipe Keeper export is a zip with recipes.html and an images folder. Nothing
-    // is unpacked under a name from the zip: photos get new names of our own.
-    private void readKeeper(Uri file) {
-        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(file))) {
-            String html = null;
-            JSONObject photos = new JSONObject();
-            java.util.zip.ZipEntry entry;
-            for (int count = 0; (entry = zip.getNextEntry()) != null; count++) {
-                if (count > 5000) throw new IOException("That file has too much in it.");
-                String path = entry.getName();
-                if (path.equals("recipes.html")) {
-                    html = new String(readAll(zip), StandardCharsets.UTF_8);
-                } else if (path.matches("images/[\\w-]+\\.(?i:jpe?g|png|webp)")) {
-                    String name = UUID.nameUUIDFromBytes(("keeper:" + path).getBytes(StandardCharsets.UTF_8)) + ".jpg";
-                    try {
-                        savePhoto(ImageDecoder.createSource(ByteBuffer.wrap(readAll(zip))), photoFile("photos", name));
-                        photos.put(path, name);
-                    } catch (IOException | OutOfMemoryError unreadable) {
-                        CrashLogger.write(this, "import: skipped a photo, " + unreadable.getMessage());
-                    }
-                }
-            }
-            if (html == null) throw new IOException("There's no recipes.html in that file.");
-            call("app.imported", html, photos.toString(), null);
-        } catch (Exception e) {
-            call("app.imported", null, null, String.valueOf(e.getMessage()));
-        }
-    }
-
     private File photoFile(String folder, String name) {
         File directory = new File(getFilesDir(), folder);
         directory.mkdirs();
@@ -1223,14 +1193,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void importKeeper() {
-            runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*")
-                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/zip", "application/x-zip-compressed", "application/octet-stream"}), KEEPER));
-        }
-
-        @JavascriptInterface
         public void importBackup() {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
@@ -1293,9 +1255,6 @@ public class MainActivity extends Activity {
                     out.write(pendingExport.getBytes(StandardCharsets.UTF_8));
                 }
                 toast("Backup saved");
-            } else if (request == KEEPER) {
-                Uri file = data.getData();
-                new Thread(() -> readKeeper(file)).start();
             } else if (request == IMPORT) {
                 try (InputStream in = getContentResolver().openInputStream(data.getData())) {
                     call("app.restored", new String(readAll(in), StandardCharsets.UTF_8));
