@@ -218,8 +218,8 @@ const app = (() => {
 
   const backToTab = () => ({ discover, plan: planner, shop: shopping, freezer }[origin] || home)();
   const metric = () => setting('units') === 'metric';
-  const measured = text => (metric() ? Recipe.toMetric(text) : text);
-  const unitChoice = redo => el('div', { className: 'segments' }, ...[['As written', ''], ['Metric', 'metric']].map(([label, value]) =>
+  const measured = text => (metric() ? Recipe.toMetric(text) : setting('units') === 'us' ? Recipe.toUS(text) : text);
+  const unitChoice = redo => el('div', { className: 'segments' }, ...[['As written', ''], ['Metric', 'metric'], ['US', 'us']].map(([label, value]) =>
     el('button', { textContent: label, className: setting('units') === value ? 'selected' : '', ariaPressed: String(setting('units') === value),
       onclick: () => { const at = window.scrollY; Native.setSetting('units', value); redo(); window.scrollTo(0, at); } })));
 
@@ -239,12 +239,13 @@ const app = (() => {
     show('settings', appBar('Settings', backToTab),
       group('Appearance', modes, el('p', { className: 'meta', textContent: 'Auto follows your phone.' })),
       group('Measurements', unitChoice(settings),
-        el('p', { className: 'meta', textContent: 'Metric converts cups, ounces, pounds, inches and °F. Spoons stay as they are.' })),
+        el('p', { className: 'meta', textContent: 'Changes how recipes and the shopping list read, not what is saved.' })),
       group('Sync and family',
         listRow('sync', 'Sync', el('small', { id: 'sync', textContent: syncNote || (connected ? 'Ready' + expiry : 'Not set up') }), syncSheet),
         connected && listRow('invite', 'Invite family', 'Share recipes, plans and the shopping list', inviteSheet),
         listRow('join', 'Join with an invite', 'Use a code a family member sent you', joinSheet)),
       group('Your data',
+        listRow('restore', 'Import from Recipe Keeper', 'Choose the .zip you exported', () => Native.importKeeper?.()),
         listRow('backup', 'Back up recipes', 'Save a copy to a file (photos not included)', () => Native.exportBackup(JSON.stringify([...recipes, ...plan]))),
         listRow('restore', 'Restore from backup', '', () => Native.importBackup())),
       group('App',
@@ -1411,6 +1412,25 @@ const app = (() => {
         }
       }
       findPictures();
+    },
+    imported(html, photos, error) {
+      if (error) return say("Couldn't import", error);
+      let found = [];
+      try { found = Recipe.parseKeeper(html, JSON.parse(photos)); } catch (e) { log('import: ' + e.message); }
+      if (!found.length) return say("Couldn't import", 'No recipes found. Choose the .zip exported from Recipe Keeper.');
+      // What is already here stays as it is, so importing twice is safe.
+      const fresh = found.filter(r => !recipes.some(x => x.id === r.id) && !Recipe.duplicate(r, recipes));
+      const skipped = found.length - fresh.length;
+      const already = skipped ? ' ' + skipped + ' already in Pantry will be skipped.' : '';
+      log('import: ' + found.length + ' in file, ' + fresh.length + ' new');
+      if (!fresh.length) return say('Nothing new to import', 'All ' + found.length + ' recipes are already in Pantry.');
+      if (!ask('Import ' + fresh.length + ' recipes?', 'They will be added to your recipes.' + already, 'Import')) return;
+      const now = new Date().toISOString();
+      const added = fresh.map(({ notes, ...r }) => (notes ? { ...r, comments: [{ date: now, text: notes }] } : r));
+      if (persist([...recipes, ...added])) {
+        home();
+        say('Recipes imported', added.length + ' added.' + already);
+      }
     },
     barcode(code, error) {
       if (error) return say('Something went wrong', error);

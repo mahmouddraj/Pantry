@@ -403,7 +403,87 @@
     });
   }
 
-  const api = { toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
+  // The other way: metric read as cups, ounces, pounds, inches and °F.
+  const METRIC = new RegExp('(' + AMOUNT + ')(?:(\\s*(?:-|–|to)\\s*)(' + AMOUNT + '))?[\\s-]*' +
+    '(kilograms?|kg|grams?|g|millilitres?|milliliters?|ml|litres?|liters?|l|centimetres?|cm)(?![a-z])', 'gi');
+
+  function toUS(text) {
+    let out = String(text);
+    if (!/°\s?F|º\s?F|\d\s?F\b|fahrenheit/i.test(out)) {
+      out = out.replace(/\b(\d{2,3})\s?(?:°\s?C|º\s?C|C(?![a-z])|degrees?\s?C(?:elsius)?(?![a-z]))/g, (all, c) => {
+        const f = c * 9 / 5 + 32;
+        const step = f >= 275 ? 25 : 5;
+        return Math.round(f / step) * step + '°F';
+      });
+    }
+    if (/\d\s?(?:cups?|oz|ounces?|lbs?|pounds?|inch(?:es)?)(?![a-z])/i.test(out)) return out;
+    const plural = (n, unit) => format(n) + ' ' + unit + (n > 1 && unit === 'cup' ? 's' : '');
+    return out.replace(METRIC, (all, low, dash, high, unit) => {
+      const scale = /^(kg|kilo)/i.test(unit) || /^(l|lit)/i.test(unit) ? 1000 : 1;
+      const top = value(high || low) * scale;
+      let size, name;
+      if (/^(c)/i.test(unit)) { size = 1 / 2.54; name = 'inch'; }
+      else if (/^(g|kg|kilo)/i.test(unit)) {
+        if (top < 14) return all;
+        [size, name] = top >= 450 ? [1 / 453.6, 'lb'] : [1 / 28.35, 'oz'];
+      } else [size, name] = top >= 60 ? [1 / 240, 'cup'] : top >= 15 ? [1 / 15, 'tbsp'] : [1 / 5, 'tsp'];
+      const near = n => (name === 'oz' || name === 'lb' ? Math.round(n * 4) / 4 : n);
+      const last = near(top * size);
+      const unitText = name === 'inch' ? format(last) + (last > 1 ? ' inches' : ' inch') : plural(last, name);
+      return (high ? format(near(value(low) * scale * size)) + dash : '') + unitText;
+    });
+  }
+
+  // Reads the recipes.html inside a Recipe Keeper export.
+  function parseKeeper(html, photos = {}) {
+    const course = name => /breakfast|brunch/i.test(name) ? 'Breakfast' : /main/i.test(name) ? 'Main' : /side|salad/i.test(name) ? 'Side'
+      : /dessert/i.test(name) ? 'Dessert' : /snack|appeti|starter/i.test(name) ? 'Snack' : '';
+    return String(html).split(/(?=<div class="recipe-details")/).filter(b => b.startsWith('<div class="recipe-details"')).map(block => {
+      const metas = prop => [...block.matchAll(new RegExp('<meta content="([^"]*)" itemprop="' + prop + '"', 'g'))].map(m => clean(m[1]));
+      const spans = prop => [...block.matchAll(new RegExp('<span itemprop="' + prop + '">([\\s\\S]*?)</span>', 'g'))].map(m => clean(m[1]));
+      const paragraphs = prop => {
+        const body = new RegExp('itemprop="' + prop + '">([\\s\\S]*?)</div>').exec(block)?.[1] || '';
+        return [...body.matchAll(/<p>([\s\S]*?)<\/p>/g)].map(m => {
+          const text = clean(m[1]);
+          // Headings inside a list, such as "For the sauce", end with a colon.
+          const heading = /^\s*<b>[\s\S]*<\/b>\s*$/.test(m[1]) || (/[A-Z]{3}/.test(text) && text === text.toUpperCase() && !/\d/.test(text));
+          return text && heading && !text.endsWith(':') ? text + ':' : text;
+        }).filter(Boolean);
+      };
+      const courses = [...spans('recipeCourse'), ...metas('recipeCourse')].filter(Boolean);
+      const categories = [...spans('recipeCategory'), ...metas('recipeCategory')].filter(Boolean);
+      const source = /itemprop="recipeSource">\s*<a href="(https?:\/\/[^"]+)"/.exec(block)?.[1] || '';
+      const image = /<img src="(images\/[^"]+)" class="recipe-photo"/.exec(block)?.[1];
+      const prep = minutes(metas('prepTime')[0]);
+      const cook = minutes(metas('cookTime')[0]);
+      const type = categories.find(c => TYPES.some(([name]) => name === c) || c === 'Vegetarian');
+      const nutrition = [...block.matchAll(/<meta content="([^"]+)" itemprop="recipeNut(\w+)"/g)].map(m => {
+        const label = m[2].replace(/([a-z])([A-Z])/g, '$1 $2').replace('Total ', '').replace('Dietary ', '');
+        return [label, m[1] + (/Calories|Serving/.test(m[2]) ? '' : /Sodium|Cholesterol/.test(m[2]) ? 'mg' : 'g')];
+      });
+      const rating = Number(metas('recipeRating')[0]) || 0;
+      return {
+        id: 'rk-' + (metas('recipeId')[0] || ''),
+        title: clean(/<h2 itemprop="name">([\s\S]*?)<\/h2>/.exec(block)?.[1]),
+        course: course(courses[0] || ''),
+        category: [...courses, ...categories].join(', '),
+        ...(type && { type }),
+        servings: (spans('recipeYield')[0] || '').replace(/^serves:?\s*/i, ''),
+        prep, cook, minutes: prep + cook,
+        ingredients: paragraphs('recipeIngredients'),
+        steps: paragraphs('recipeDirections').map(s => s.replace(/^\d{1,2}[.)]\s+/, '')),
+        url: clean(source),
+        image: '',
+        photo: (image && photos[image]) || '',
+        notes: paragraphs('recipeNotes').join('\n'),
+        favourite: metas('recipeIsFavourite')[0] === 'True',
+        ...(rating && { rating }),
+        ...(nutrition.length && { nutrition })
+      };
+    }).filter(x => x.title && x.id !== 'rk-' && (x.ingredients.length || x.steps.length));
+  }
+
+  const api = { toUS, parseKeeper, toMetric, parseCards, pictureQuery, choosePicture, parseRecipe, parseText, firstUrl, complete, scale, classify, parseCaption, COURSE_NAMES, timers, duplicate, SORTS, quick, isDinner, value, format };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Recipe = api;
 })(this);

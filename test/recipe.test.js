@@ -186,3 +186,30 @@ test('US and imperial measures read as metric', () => {
     ['1 lb (500g) mince', '1 lb (500g) mince'], ['2 tbsp oil', '2 tbsp oil'], ['1 dozen eggs', '1 dozen eggs'], ['2 cinnamon sticks', '2 cinnamon sticks']
   ]) assert.strictEqual(toMetric(from), to, from);
 });
+
+test('metric measures read as US', () => {
+  const { toUS } = require('../app/src/main/assets/recipe.js');
+  for (const [from, to] of [
+    ['225 grams plain flour', '8 oz plain flour'], ['1 kg lamb', '2 1/4 lb lamb'], ['300 millilitres milk', '1 1/4 cups milk'],
+    ['30 ml oil', '2 tbsp oil'], ['5 ml vanilla', '1 tsp vanilla'], ['2 g yeast', '2 g yeast'], ['Bake at 180°C.', 'Bake at 350°F.'],
+    ['a 20 cm tin', 'a 7 7/8 inches tin'], ['180C/350F', '180C/350F'], ['1 lb (500g) mince', '1 lb (500g) mince'], ['2 large eggs', '2 large eggs']
+  ]) assert.strictEqual(toUS(from), to, from);
+});
+
+test('a Recipe Keeper export is read', () => {
+  const { parseKeeper } = require('../app/src/main/assets/recipe.js');
+  const html = `<div class="recipe-details"><meta content="abc" itemprop="recipeId"><meta content="True" itemprop="recipeIsFavourite">
+    <meta content="4" itemprop="recipeRating"><img src="images/abc_0.jpg" class="recipe-photo"/><h2 itemprop="name">Lemon tart</h2>
+    <span itemprop="recipeCourse">Dessert</span><meta content="Tart" itemprop="recipeCategory">
+    <span itemprop="recipeSource"><a href="https://example.com/tart">x</a></span><span itemprop="recipeYield">Serves: 8</span>
+    <meta content="PT20M" itemprop="prepTime"><meta content="PT1H10M" itemprop="cookTime">
+    <div class="recipe-ingredients" itemprop="recipeIngredients"><p><b>For the shell</b></p><p>2&#189; cups flour</p></div>
+    <div itemprop="recipeDirections"><p>1. Mix.</p><p></p><p>2. Bake.</p></div>
+    <div class="recipe-notes" itemprop="recipeNotes"><p>top tip</p></div>
+    <meta content="571" itemprop="recipeNutCalories"><meta content="41.5" itemprop="recipeNutTotalFat"></div>`;
+  assert.deepStrictEqual(parseKeeper(html, { 'images/abc_0.jpg': 'new.jpg' }), [{
+    id: 'rk-abc', title: 'Lemon tart', course: 'Dessert', category: 'Dessert, Tart', servings: '8', prep: 20, cook: 70, minutes: 90,
+    ingredients: ['For the shell:', '2½ cups flour'], steps: ['Mix.', 'Bake.'], url: 'https://example.com/tart', image: '', photo: 'new.jpg',
+    notes: 'top tip', favourite: true, rating: 4, nutrition: [['Calories', '571'], ['Fat', '41.5g']]
+  }]);
+});
