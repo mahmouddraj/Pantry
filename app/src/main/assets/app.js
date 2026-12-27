@@ -1842,6 +1842,7 @@ const app = (() => {
       if (!note) return;
       note.textContent = message;
       document.getElementById('install')?.remove();
+      document.getElementById('progress')?.remove();
       if (!available) return;
       const install = button('Install update', () => {
         install.disabled = true;
@@ -1849,7 +1850,20 @@ const app = (() => {
         Native.installUpdate();
       });
       install.id = 'install';
-      note.after(install);
+      // Beside the row, not in it: a tap inside the row would check all over again.
+      note.closest('.row').after(install);
+    },
+    updateProgress(percent) {
+      const note = document.getElementById('update');
+      if (!note) return;
+      note.textContent = 'Downloading… ' + percent + '%';
+      let bar = document.getElementById('progress');
+      if (!bar) {
+        document.getElementById('install')?.remove();
+        bar = el('progress', { id: 'progress', max: 100 });
+        note.closest('.row').after(bar);
+      }
+      bar.value = Number(percent) || 0;
     },
     fetched(url, html, error) {
       log('page: ' + (html ? html.length + ' characters' : 'failed, ' + error));

@@ -586,6 +586,8 @@ public class MainActivity extends Activity {
         renderer = null;
     }
 
+    private final AtomicBoolean updating = new AtomicBoolean();
+
     private long installedVersion() throws Exception {
         return getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
     }
@@ -607,8 +609,13 @@ public class MainActivity extends Activity {
 
     // Android only installs this over the app if it is signed with the same key.
     private void installUpdate() {
+        // One download at a time, however many times it's tapped.
+        if (!updating.compareAndSet(false, true)) return;
         try {
-            if (apkUrl == null || !apkUrl.startsWith("https://github.com/mahmouddraj/")) return;
+            if (apkUrl == null || !apkUrl.startsWith("https://github.com/mahmouddraj/")) {
+                call("app.updateStatus", "Check for the update again.", null);
+                return;
+            }
             PackageInstaller installer = getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams params =
                     new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -622,8 +629,19 @@ public class MainActivity extends Activity {
                 try (InputStream in = c.getInputStream();
                      OutputStream out = session.openWrite("pantry.apk", 0, -1)) {
                     byte[] buffer = new byte[65536];
+                    long size = c.getContentLengthLong();
+                    long done = 0;
+                    int shown = -1;
                     int n;
-                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    while ((n = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, n);
+                        done += n;
+                        int percent = size > 0 ? (int) (done * 100 / size) : 0;
+                        if (percent != shown) {
+                            shown = percent;
+                            call("app.updateProgress", String.valueOf(percent));
+                        }
+                    }
                     session.fsync(out);
                 } finally {
                     c.disconnect();
@@ -632,9 +650,12 @@ public class MainActivity extends Activity {
                         | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
                 session.commit(PendingIntent.getBroadcast(this, id,
                         new Intent(this, UpdateReceiver.class), flags).getIntentSender());
+                call("app.updateStatus", "Downloaded. Confirm the install when Android asks.", "yes");
             }
         } catch (Exception e) {
             call("app.updateStatus", "Update failed: " + e.getMessage(), "yes");
+        } finally {
+            updating.set(false);
         }
     }
 

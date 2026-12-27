@@ -263,3 +263,5 @@ main.reading-aloud { padding-bottom: 140px; }
 .buy { gap: 4px; }
 .buy .icon { width: 36px; }
 .buy .buynow { padding: 0 14px; }
+
+#progress { width: 100%; height: 8px; accent-color: var(--primary); }
