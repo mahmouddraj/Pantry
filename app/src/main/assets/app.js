@@ -48,6 +48,8 @@ const app = (() => {
   let events = [];
   let eventsFor = '';
   let calendarNote = '';
+  // Set while Plan settings is open, to take the list of calendars.
+  let showCalendars = null;
   let origin = 'list';
   // What to tick when an item is added from the Coles screen.
   let colesTicks = new Map();
@@ -1149,6 +1151,35 @@ const app = (() => {
     const nudgeTime = el('div', { className: 'chips' });
     const planTime = () => Number(setting('planTime') || 18 * 60);
     const weeknights = el('div', { className: 'chips' });
+    const calendars = el('div', {});
+    let found = null;
+    function drawCalendars() {
+      if (setting('calendar') !== 'on') {
+        return calendars.replaceChildren(button('Use my calendar', () => loadEvents(Plan.week(weekOf), true), 'tonal'),
+          calendarNote ? el('p', { className: 'meta', textContent: calendarNote }) : '');
+      }
+      if (!found) return calendars.replaceChildren(el('p', { className: 'meta', textContent: 'Looking for calendars…' }));
+      const saved = setting('calendarIds').split(',').filter(id => found.some(c => c.id === id));
+      // Until something is picked, it's whatever the calendar app shows.
+      const picked = saved.length ? saved : found.filter(c => c.visible).map(c => c.id);
+      const accounts = [...new Set(found.map(c => c.account))];
+      calendars.replaceChildren(...accounts.flatMap(account => [
+        el('p', { className: 'meta', textContent: account }),
+        el('div', { className: 'chips' }, ...found.filter(c => c.account === account).map(c => chip(c.name, picked.includes(c.id), () => {
+          const next = picked.includes(c.id) ? picked.filter(id => id !== c.id) : [...picked, c.id];
+          // At least one stays on.
+          if (!next.length) return;
+          Native.setSetting('calendarIds', next.join(','));
+          eventsFor = '';
+          drawCalendars();
+        })))
+      ]), found.length ? '' : el('p', { className: 'meta', textContent: 'No calendars on this phone.' }));
+    }
+    showCalendars = list => {
+      if (list) found = list;
+      else Native.calendars?.();
+      drawCalendars();
+    };
     function draw() {
       people.textContent = household() || 'Recipe';
       days.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(n => chip(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][n], cookingDays().includes(n), () => {
@@ -1179,12 +1210,14 @@ const app = (() => {
       el('h3', { textContent: 'Plan dinners on' }), days,
       el('h3', { textContent: 'Monday to Thursday' }), weeknights,
       el('p', { className: 'meta', textContent: 'Quick means 30 minutes, or 45 if nothing quicker is left. Recipes with no time don’t count.' }),
+      el('h3', { textContent: 'Calendars to check' }), calendars,
       el('h3', { textContent: 'Remind me what’s for dinner' }), reminders,
       el('h3', { textContent: 'Remind me to defrost, the night before' }), defrost,
       el('h3', { textContent: 'Remind me to marinate, the day before' }), marinade,
       el('h3', { textContent: 'Remind me to plan next week' }), nudge, nudgeTime,
       el('p', { className: 'meta', textContent: 'Reminders are for this phone only.' }),
       button('Done', dismiss));
+    showCalendars();
   }
 
   function sheetOf(title, ...nodes) {
@@ -1742,7 +1775,12 @@ const app = (() => {
       Native.setSetting('calendar', answer === 'yes' ? 'on' : '');
       calendarNote = answer === 'yes' ? '' : 'To use your calendar, allow Calendar for Pantry in Android Settings → Apps → Pantry → Permissions.';
       eventsFor = '';
+      // Plan settings stays open and lists the calendars.
+      if (document.querySelector('.scrim') && showCalendars) return showCalendars();
       if (view === 'plan') planner(true);
+    },
+    calendarList(json) {
+      try { showCalendars?.(JSON.parse(json)); } catch (e) { log('calendar list: ' + e.message); }
     },
     pulled(content, sha, error) {
       if (error) return syncDone("Couldn't sync: " + error);

@@ -638,6 +638,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    // The calendars on this phone, for choosing between. Names stay on the phone.
+    private void listCalendars() {
+        String[] columns = {CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.VISIBLE};
+        JSONArray found = new JSONArray();
+        try (Cursor c = getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, columns, null, null,
+                CalendarContract.Calendars.ACCOUNT_NAME + ", " + CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)) {
+            while (c != null && c.moveToNext()) {
+                found.put(new JSONObject()
+                        .put("id", String.valueOf(c.getLong(0)))
+                        .put("name", c.isNull(1) ? "Calendar" : c.getString(1))
+                        .put("account", c.isNull(2) ? "" : c.getString(2))
+                        .put("visible", c.getInt(3) == 1));
+            }
+        } catch (Exception e) {
+            android.util.Log.w("Pantry", "Calendar list failed", e);
+        }
+        call("app.calendarList", found.toString());
+    }
+
     // Events are only read to show the plan. They're never saved or uploaded.
     private void readCalendar(String from, String to) {
         try {
@@ -650,6 +670,13 @@ public class MainActivity extends Activity {
             String shown = CalendarContract.Instances.VISIBLE + "=1 AND "
                     + CalendarContract.Instances.SELF_ATTENDEE_STATUS + "!="
                     + CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED;
+            // Calendars picked in Plan settings replace "whatever the calendar app shows".
+            String picked = getSharedPreferences("sync", MODE_PRIVATE).getString("calendarIds", "");
+            if (picked.matches("\\d+(,\\d+)*")) {
+                shown = CalendarContract.Instances.CALENDAR_ID + " IN (" + picked + ") AND "
+                        + CalendarContract.Instances.SELF_ATTENDEE_STATUS + "!="
+                        + CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED;
+            }
             JSONArray events = new JSONArray();
             try (Cursor c = getContentResolver().query(uri.build(), columns, shown, null, null)) {
                 while (c != null && c.moveToNext()) {
@@ -1213,6 +1240,13 @@ public class MainActivity extends Activity {
             if (!hour.isEmpty() && Build.VERSION.SDK_INT >= 33
                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+            }
+        }
+
+        @JavascriptInterface
+        public void calendars() {
+            if (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
+                new Thread(MainActivity.this::listCalendars).start();
             }
         }
 
