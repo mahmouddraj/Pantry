@@ -311,8 +311,8 @@ const app = (() => {
     const connected = !!(setting('repo') && setting('token'));
     const expiry = connected && setting('tokenExpiry') ? ' · token expires ' + date(setting('tokenExpiry').slice(0, 10)) : '';
     const sites = sources().map(x => x.name).join(', ');
-    // Once connected, joining again is only needed when the token is running out.
-    const canJoin = !connected || (tokenDays() ?? 99) <= 14;
+    // Once connected, joining again is only needed when sync fails or the token is running out.
+    const canJoin = !connected || (tokenDays() ?? 99) <= 14 || syncNote.startsWith('Couldn');
     show('settings', appBar('Settings', backToTab),
       group('Display',
         choiceRow('theme', 'Theme', [['Same as phone', ''], ['Light', 'light'], ['Dark', 'dark']], setting('theme'),
@@ -346,8 +346,11 @@ const app = (() => {
     sheetOf('Sync',
       el('p', { className: 'meta', textContent: 'Keeps your phones in step through a private GitHub repo.' }),
       field('Private repo (owner/name)', repo),
-      field('GitHub token', token),
+      field('GitHub token (or paste a family invite)', token),
       button('Save and sync', () => {
+        // An invite pasted here is joined, not saved as if it were a token.
+        const invite = [token.value, repo.value].find(v => /PANTRY-[\w-]{20}/.test(v));
+        if (invite) return join(invite);
         const name = repo.value.trim();
         if (name && !/^[\w.-]+\/[\w.-]+$/.test(name)) return say('Check the repo name', 'Enter it as owner/name, for example yourname/pantry-data.');
         Native.setSetting('repo', name);
