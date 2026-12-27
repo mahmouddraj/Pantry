@@ -371,11 +371,21 @@ const app = (() => {
         const code = Sync.invite(setting('repo'), token.value.trim() || setting('token'));
         if (!code) return say('Check the token', "That doesn't look like a GitHub token. Copy it again from GitHub.");
         if (own && !ask('Send your own token?', 'To remove their access later, you would have to replace your token.', 'Send mine')) return;
-        Native.setSetting('familyToken', token.value.trim());
-        closeSheet();
-        Native.share('Join our Pantry!\n\n1. Install the app: ' + DOWNLOAD
-          + '\n2. Then share this whole message to Pantry, or paste it in Settings → Join with an invite.\n\n' + code);
+        // Ask GitHub first, so a dead token isn't sent to anyone.
+        checkToken(setting('repo'), token.value.trim() || setting('token'), problem => {
+          if (problem) return say("Invite not sent", problem + (own ? ' Replace your token in Sync settings.' : ' Make a new family token, or clear the box to send yours.'));
+          Native.setSetting('familyToken', token.value.trim());
+          closeSheet();
+          Native.share('Join our Pantry!\n\n1. Install the app: ' + DOWNLOAD
+            + '\n2. Then share this whole message to Pantry, or paste it in Settings → Join with an invite.\n\n' + code);
+        });
       }));
+  }
+
+  let onChecked = null;
+  function checkToken(repo, token, then) {
+    onChecked = then;
+    Native.checkToken(repo, token);
   }
 
   function joinSheet() {
@@ -389,13 +399,17 @@ const app = (() => {
     const found = Sync.readInvite(text);
     if (!found) return say("Invite isn't complete", 'Copy the whole message and try again.');
     if (!ask('Join this family?', 'This phone will sync with ' + found.repo + '. What is already on it will be shared with them.\n\nOnly join if a family member sent the invite.', 'Join')) return;
-    Native.setSetting('repo', found.repo);
-    Native.setSetting('token', found.token);
-    Native.setSetting('tokenExpiry', '');
-    closeSheet();
-    home();
-    syncNow();
-    say("You're in", 'Recipes will appear in a moment.');
+    checkToken(found.repo, found.token, problem => {
+      // Whatever this phone had stays as it was.
+      if (problem) return say("Couldn't join", problem + ' Ask for a new invite.');
+      Native.setSetting('repo', found.repo);
+      Native.setSetting('token', found.token);
+      Native.setSetting('tokenExpiry', '');
+      closeSheet();
+      home();
+      syncNow();
+      say("You're in", 'Recipes will appear in a moment.');
+    });
   }
 
   // Sample entries made by earlier versions. Every id starts with "sample-".
@@ -1682,6 +1696,11 @@ const app = (() => {
       const words = JSON.parse(json);
       if (!words.length) say('No words found', 'Type the name instead.');
       itemSheet({ ...capture, words });
+    },
+    tokenChecked(problem) {
+      const then = onChecked;
+      onChecked = null;
+      if (then) then(problem);
     },
     reminderSet(problem) {
       if (problem) say('Reminder not set', problem);

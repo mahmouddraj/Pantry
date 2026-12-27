@@ -1028,6 +1028,27 @@ public class MainActivity extends Activity {
             getSharedPreferences("sync", MODE_PRIVATE).edit().putString(key, value).apply();
         }
 
+        /** Whether a token can open the family's repo, before an invite is sent or accepted. */
+        @JavascriptInterface
+        public void checkToken(String repo, String token) {
+            new Thread(() -> {
+                String problem = null;
+                try {
+                    checkName(repo);
+                    HttpURLConnection c = github(repo + "/contents/pantry.json", token, "application/vnd.github.raw+json");
+                    int code = c.getResponseCode();
+                    // Nothing synced yet is fine, as long as the repo itself opens.
+                    if (code == 404) code = github(repo, token, "application/vnd.github+json").getResponseCode();
+                    expect(code, 200);
+                } catch (java.net.UnknownHostException e) {
+                    problem = "No internet connection.";
+                } catch (Exception e) {
+                    problem = String.valueOf(e.getMessage());
+                }
+                call("app.tokenChecked", problem);
+            }).start();
+        }
+
         @JavascriptInterface
         public void pull(String repo, String token) {
             new Thread(() -> MainActivity.this.pull(repo, token)).start();
