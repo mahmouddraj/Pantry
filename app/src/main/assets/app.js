@@ -322,6 +322,8 @@ const app = (() => {
       group('Recipes',
         listRow('discover', 'Recipe websites', sites || 'None', websiteSheet),
         ...Object.keys(TAGS).map(key => listRow('filter', TAGS[key].title, tagList(key).join(', ') || 'None', () => tagSheet(key)))),
+      group('Meal plan',
+        listRow('plan', 'Planning and reminders', 'Who you cook for, days and reminders', planSettings)),
       group('Sync and family',
         listRow('sync', 'Sync', el('small', { id: 'sync', textContent: syncNote || (connected ? 'Ready' + expiry : 'Not set up') }), syncSheet),
         connected && listRow('invite', 'Invite family', '', inviteSheet),
@@ -654,7 +656,7 @@ const app = (() => {
         .filter(([, t]) => Object.keys(filters).every(k => !filters[k] || t[k] === filters[k]))
         .filter(([r]) => [r.title, ...r.ingredients].join(' ').toLowerCase().includes(q))
         .filter(([r]) => (!favouritesOnly || r.favourite) && (!quickOnly || Recipe.quick(r)))
-        .sort(([a], [b]) => Recipe.SORTS[sortKey()][1](a, b));
+        .sort(([a], [b]) => Recipe.SORTS[sortKey()][1](withMade(a), withMade(b)));
       results.replaceChildren(...found.map(([r, t]) => el('button', { className: 'card', onclick: () => detail(r) },
         el('div', { className: 'thumb' }, placeholder(r, t),
           photoOf(r) && picture(photoOf(r))),
@@ -728,9 +730,18 @@ const app = (() => {
   }
   const current = r => recipes.find(x => x.id === r.id) || r;
 
+  // A planned dinner counts as made once its day has passed. Worked out rather than saved,
+  // so removing the meal undoes it and it never overwrites the other phone's changes.
+  function withMade(r) {
+    const today = Plan.key(new Date());
+    const made = [r.lastMade || '', ...plan.filter(m => !m.of && !m.leftoverOf && !m.freezerId && m.recipeId === r.id && m.date < today)
+      .map(m => m.date)].sort().pop();
+    return made ? { ...r, lastMade: made } : r;
+  }
+
   function lastMade(r) {
     const label = el('span');
-    const draw = () => { label.textContent = 'Last made: ' + (r.lastMade ? date(r.lastMade) : 'never'); };
+    const draw = () => { const made = withMade(r).lastMade; label.textContent = 'Last made: ' + (made ? date(made) : 'never'); };
     draw();
     return el('div', { className: 'made' }, label,
       button('Made it today', () => { r = update(current(r), { lastMade: today() }) || r; draw(); }, 'chip'));
@@ -1134,6 +1145,9 @@ const app = (() => {
     const reminders = el('div', { className: 'chips' });
     const defrost = el('div', { className: 'chips' });
     const marinade = el('div', { className: 'chips' });
+    const nudge = el('div', { className: 'chips' });
+    const nudgeTime = el('div', { className: 'chips' });
+    const planTime = () => Number(setting('planTime') || 18 * 60);
     const weeknights = el('div', { className: 'chips' });
     function draw() {
       people.textContent = household() || 'Recipe';
@@ -1149,8 +1163,15 @@ const app = (() => {
         chip(label, setting('defrost') === value, () => { Native.defrost?.(value === 'on'); draw(); })));
       marinade.replaceChildren(...[['Off', ''], ['9 am', '9'], ['12 pm', '12'], ['6 pm', '18']].map(([label, hour]) =>
         chip(label, setting('marinate') === hour, () => { Native.marinate?.(hour); draw(); })));
+      // Days are numbered from Monday, as Android counts them.
+      nudge.replaceChildren(...[['Off', ''], ['Mon', '1'], ['Tue', '2'], ['Wed', '3'], ['Thu', '4'], ['Fri', '5'], ['Sat', '6'], ['Sun', '7']].map(([label, day]) =>
+        chip(label, setting('planDay') === day, () => { Native.planReminder?.(day, String(planTime())); draw(); })));
+      const at = planTime();
+      nudgeTime.replaceChildren(...(setting('planDay') ? [chip('At ' + clock(new Date(2000, 0, 1, Math.floor(at / 60), at % 60).getTime()), false,
+        () => Native.pickDuration('planTime', 'Remind me at', at))] : []));
     }
     const step = by => { setHousehold(Math.max(0, Math.min(20, household() + by))); draw(); };
+    onDuration = (key, minutes) => { Native.planReminder?.(setting('planDay'), String(minutes)); draw(); };
     draw();
     sheetOf('Plan settings',
       el('div', { className: 'made' }, el('span', { textContent: 'Cooking for' }),
@@ -1161,6 +1182,7 @@ const app = (() => {
       el('h3', { textContent: 'Remind me what’s for dinner' }), reminders,
       el('h3', { textContent: 'Remind me to defrost, the night before' }), defrost,
       el('h3', { textContent: 'Remind me to marinate, the day before' }), marinade,
+      el('h3', { textContent: 'Remind me to plan next week' }), nudge, nudgeTime,
       el('p', { className: 'meta', textContent: 'Reminders are for this phone only.' }),
       button('Done', dismiss));
   }
@@ -1310,7 +1332,7 @@ const app = (() => {
     const today = Plan.key(new Date());
     const empty = days.filter(d => d >= today && cookingDays().includes(Plan.parse(d).getDay()) && !plan.some(m => m.date === d && !m.lunch));
     if (!empty.length) return say('Week is already planned', 'Remove a meal to get a new suggestion.');
-    const mains = recipes.filter(Recipe.isDinner);
+    const mains = recipes.filter(Recipe.isDinner).map(withMade);
     if (!mains.length) return say('No main meals yet', 'Add some recipes marked Main, then plan your week.');
     const chosen = (from, to) => plan.filter(m => m.date >= from && m.date <= to).map(m => m.recipeId);
     const busy = empty.filter(d => Plan.busy(events, d));
@@ -1704,6 +1726,13 @@ const app = (() => {
       const then = onChecked;
       onChecked = null;
       if (then) then(problem);
+    },
+    openPlan() {
+      closeSheet();
+      // The Monday coming, which is the week the reminder is about.
+      const today = new Date();
+      weekOf = Plan.addDays(Plan.key(today), (8 - today.getDay()) % 7);
+      planner();
     },
     reminderSet(problem) {
       if (problem) say('Reminder not set', problem);

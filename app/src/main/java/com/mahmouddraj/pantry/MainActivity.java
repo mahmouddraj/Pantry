@@ -158,6 +158,7 @@ public class MainActivity extends Activity {
                 ready = true;
                 deliverShare();
                 deliverScan();
+                deliverPlan();
             }
         });
 
@@ -172,7 +173,10 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         web.loadUrl("file:///android_asset/index.html");
-        if (state == null) readShare(getIntent());
+        if (state == null) {
+            readShare(getIntent());
+            openPlan = Reminder.PLAN.equals(getIntent().getAction());
+        }
     }
 
     private boolean dialog(String message, JsResult result, boolean choice) {
@@ -400,6 +404,16 @@ public class MainActivity extends Activity {
         if (coles != null && Intent.ACTION_SEND.equals(intent.getAction())) coles.close();
         readShare(intent);
         deliverShare();
+        openPlan = Reminder.PLAN.equals(intent.getAction());
+        deliverPlan();
+    }
+
+    // Tapping the planning reminder goes straight to the week to be planned.
+    private void deliverPlan() {
+        if (ready && openPlan) {
+            openPlan = false;
+            call("app.openPlan");
+        }
     }
 
     @Override
@@ -412,6 +426,8 @@ public class MainActivity extends Activity {
             if (!"true".equals(handled)) finish();
         });
     }
+
+    private boolean openPlan;
 
     private void readShare(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
@@ -656,7 +672,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == NOTIFY) {
             boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
-            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").remove("defrost").remove("marinate").commit();
+            if (!granted) getSharedPreferences("sync", MODE_PRIVATE).edit().remove("remind").remove("defrost").remove("marinate").remove("planDay").commit();
             Reminder.schedule(this);
             call("app.reminderSet", granted ? null
                     : "To get reminders, allow Notifications for Pantry in Android Settings \u2192 Apps \u2192 Pantry.");
@@ -1172,6 +1188,17 @@ public class MainActivity extends Activity {
             getSharedPreferences("sync", MODE_PRIVATE).edit().putString("marinate", hour).commit();
             Reminder.schedule(MainActivity.this);
             if (!hour.isEmpty() && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+            }
+        }
+
+        @JavascriptInterface
+        public void planReminder(String day, String minutes) {
+            if (!day.matches("|[1-7]") || !minutes.matches("\\d{1,4}") || Integer.parseInt(minutes) >= 24 * 60) return;
+            getSharedPreferences("sync", MODE_PRIVATE).edit().putString("planDay", day).putString("planTime", minutes).commit();
+            Reminder.schedule(MainActivity.this);
+            if (!day.isEmpty() && Build.VERSION.SDK_INT >= 33
                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
             }
